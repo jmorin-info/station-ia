@@ -1,0 +1,13 @@
+[Unit]
+Description=SI-IA limite de puissance de la RX 7900 GRE (220 W) : réduit les pics de courant (pertes du bus PCIe 24-25/10)
+After=systemd-modules-load.service
+ConditionPathExists=/sys/bus/pci/devices/0000:03:00.0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'for h in /sys/bus/pci/devices/0000:03:00.0/hwmon/hwmon*; do echo 220000000 > $h/power1_cap; done'
+ExecStop=/bin/sh -c 'for h in /sys/bus/pci/devices/0000:03:00.0/hwmon/hwmon*; do echo 244000000 > $h/power1_cap; done'
+
+[Install]
+WantedBy=multi-user.target

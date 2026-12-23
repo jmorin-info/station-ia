@@ -1,0 +1,25 @@
+[Unit]
+Description=SI-AUTO : restituer le cache GPU des images inactives
+After=si-comfyui.service ollama.service
+
+[Service]
+Type=oneshot
+User=utilisateur
+Group=si-ia
+StateDirectory=si-ia/gpu-cache
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/python3 -I /usr/local/lib/si-ia/ops/si_gpu_cache.py
+TimeoutStartSec=40
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+IPAddressDeny=any
+IPAddressAllow=localhost
+

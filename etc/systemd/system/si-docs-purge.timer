@@ -1,0 +1,7 @@
+[Unit]
+Description=SI-IA purge hebdomadaire des fichiers produits
+[Timer]
+OnCalendar=Sun 05:15
+Persistent=true
+[Install]
+WantedBy=timers.target

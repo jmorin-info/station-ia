@@ -1,0 +1,3 @@
+#!/bin/sh
+# si-superviseur - lance le collecteur du superviseur si-ia (lecture seule). Pose par installer-superviseur.sh.
+exec /usr/bin/python3 -I /opt/si-ia/kb/si_superviseur_collecte.py "$@"

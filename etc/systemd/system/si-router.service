@@ -1,0 +1,41 @@
+[Unit]
+Description=SI-IA routeur de modèles LiteLLM 127.0.0.1:4000 (si-rapide, si-reflexion, si-profond, si-auto, si-embed)
+After=network.target ollama.service
+RequiresMountsFor=/srv/si-kb
+[Service]
+Type=simple
+User=si-router
+Group=si-ia
+RuntimeDirectory=si-router
+RuntimeDirectoryMode=0700
+StateDirectory=si-router
+# (alias claude désactivé : aucune clé résolue)
+EnvironmentFile=/etc/si-ia/router/master.env
+
+Environment=HOME=/var/lib/si-router
+Environment=SI_KB_DIR=/usr/local/lib/si-ia/router-kb
+Environment=SI_MCP_CLIENT=claude
+Environment=LITELLM_LOCAL_MODEL_COST_MAP=True
+Environment=LITELLM_TELEMETRY=False
+Environment=LITELLM_LOG=ERROR
+ExecStart=/opt/si-ia/venv-router/bin/litellm --config /usr/local/lib/si-ia/router/litellm.yaml --host 127.0.0.1 --port 4000
+Restart=on-failure
+RestartSec=10
+Nice=5
+MemoryMax=3G
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/si-kb/99_ADMIN/router
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictSUIDSGID=yes
+LockPersonality=yes
+[Install]
+WantedBy=multi-user.target

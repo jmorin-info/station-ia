@@ -1,0 +1,11 @@
+[Unit]
+Description=Ingestion incrementale des corpus EXEMPLE vers si_rag (RAG)
+After=ollama.service qdrant.service
+Wants=ollama.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/si-rag-autoingest
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=3600

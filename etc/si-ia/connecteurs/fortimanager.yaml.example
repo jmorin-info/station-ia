@@ -1,0 +1,18 @@
+connecteur: fortimanager
+cibles:
+  fortimanager:
+    active: false
+    url: https://198.18.20.252
+    secret: ''
+points:
+  jsonrpc:
+    methode: POST
+    nature: jsonrpc-get
+    chemin: /jsonrpc
+    urls:
+    - /sys/status
+    - /dvmdb/adom
+    - /dvmdb/device
+    - /dvmdb/adom/{adom}/device
+    - /dvmdb/adom/{adom}/revision
+    - /pm/pkg/adom/{adom}

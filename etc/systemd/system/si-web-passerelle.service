@@ -1,0 +1,25 @@
+[Unit]
+Description=SI-IA passerelle de recherche web assainie (Open WebUI -> SearXNG), 127.0.0.1:8096
+After=network.target docker.service
+[Service]
+Type=simple
+User=utilisateur
+Group=si-ia
+UMask=0007
+ExecStart=/usr/local/bin/si-web passerelle
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/si-kb/99_ADMIN/web
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+[Install]
+WantedBy=multi-user.target

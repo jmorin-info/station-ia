@@ -1,0 +1,23 @@
+# 09/12/2026 (demande de l’administrateur) - genere par installer-observabilite.sh
+[Unit]
+Description=SI-IA tableau de bord d'observabilite (generation de la page statique, lecture seule)
+Documentation=file:///usr/local/lib/si-ia/ops/si-observabilite.py
+
+[Service]
+Type=oneshot
+User=utilisateur
+Group=si-ia
+Slice=si-fond.slice
+Nice=10
+IOSchedulingClass=idle
+Environment=ROUTER_CLAUDE_BUDGET_USD=20
+ExecStart=/opt/si-ia/venv/bin/python -I /usr/local/lib/si-ia/ops/si-observabilite.py --jours 7 --sortie /srv/si-app/observabilite/index.html
+TimeoutStartSec=120
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/si-app/observabilite
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

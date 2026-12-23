@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# 09/12/2026 (demande de l’administrateur)  Connecteur LECTURE SEULE si-veeam. Instance « claude » par defaut : AUCUN outil publie
+# (sauf compteurs anonymes si SI_CONN_CLAUDE_AGREGATS=1). Option --demo : donnees factices, aucun acces reseau.
+export SI_MCP_CLIENT="${SI_MCP_CLIENT:-claude}"
+exec "/opt/si-ia/venv/bin/python" "/opt/si-ia/kb/si_mcp_veeam.py" "$@"

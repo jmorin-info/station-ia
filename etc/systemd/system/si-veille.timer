@@ -1,0 +1,8 @@
+[Unit]
+Description=SI-IA veille quotidienne (CERT-FR, CISA KEV, NVD, MSRC, PSIRT éditeurs, notes de version)
+[Timer]
+OnCalendar=*-*-* 05:20:00
+RandomizedDelaySec=15min
+Persistent=true
+[Install]
+WantedBy=timers.target

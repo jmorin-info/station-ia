@@ -1,0 +1,99 @@
+# Automatisations par workflows OPTIONNELLES (étape 89, INSTALL_N8N=no par défaut), projet Compose séparé « si-ia-n8n ».
+# Voir docs/n8n.md. n8n n'écoute que sur 127.0.0.1:5678 (tunnel SSH, ou HTTPS sur le tailnet par « tailscale serve »
+# --https=8447, docs/n8n.md §6), authentification obligatoire (propriétaire créé par l'étape), aucune télémétrie.
+# n8n ne détient AUCUN identifiant d'équipement ni de serveur : il lit trois dossiers de rapports en LECTURE SEULE et
+# appelle les API LOCALES de la station (jetons dédiés importés comme identifiants n8n chiffrés) :
+#   si-connecteurs 8098 (lectures, profil cloud-ok) · si-team 8091 (analyse) · routeur LiteLLM 4000 (tri, si-rapide)
+#   si-agent 8100 (client « n8n » : PROPOSE des actions, jamais de N4 ni de validation) · si-alertes 9099 (notifications :
+#   bureau, courriel, ntfy selon /etc/si-ia/supervision/alertes.env) · Gitea 3001 (tickets, compte restreint si-n8n).
+# Variables : /etc/si-ia/si-ia.env (lien .env du dossier compose) ; l'étape 89 exporte N8N_GID_LECTURE (groupe si-ia),
+# N8N_COOKIE_SECURE et N8N_PROXY_HOPS. Recréer le conteneur par « sudo ./install.sh 89 », pas par un « up » manuel
+# (sans N8N_GID_LECTURE, n8n ne lit plus les rapports : échec sûr).
+# Ports réservés ailleurs (à NE PAS utiliser) : 3000-3002, 4000, 6333, 8089-8100, 8105, 8200, 9090, 9093, 9099, 9100,
+# 11434 ; 5679 = broker interne des task runners n8n (127.0.0.1).
+name: si-ia-n8n
+services:
+  n8n:
+    # Image officielle FIGÉE par version (jamais « latest ») ; après la 1re installation, figer en @sha256
+    # (relevé dans 99_ADMIN/images.txt). Version à confirmer le jour J : docs.n8n.io/release-notes (branche 2.x).
+    image: ${N8N_IMAGE:-docker.n8n.io/n8nio/n8n:2.0.0}
+    restart: unless-stopped
+    network_mode: host                  # joint les API locales (127.0.0.1) ; écoute 127.0.0.1 seulement
+    # UID dédié (pas l'utilisateur de la station : Claude Code ne lit pas la base) ; groupe si-ia en plus pour lire
+    # les rapports montés en lecture seule. Jamais 0 (refusé par l'étape).
+    user: "${N8N_UID:-30040}:${N8N_UID:-30040}"
+    group_add: ["${N8N_GID_LECTURE:-30040}"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+      - /home/node:size=64m,mode=0700,uid=${N8N_UID:-30040},gid=${N8N_UID:-30040}   # le volume .n8n est monté dessus
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cgroup_parent: si-fond.slice        # basse priorité (tranche de l'étape 85 ; sinon créée à la volée)
+    env_file: ["${N8N_ENV_FILE:-/etc/si-ia/n8n/secret.env}"]   # root 600 : N8N_ENCRYPTION_KEY (générée par l'étape 89)
+    environment:
+      # --- écoute locale seulement -----------------------------------------------------------------------
+      N8N_LISTEN_ADDRESS: 127.0.0.1
+      N8N_PORT: "5678"
+      N8N_HOST: localhost
+      N8N_PROTOCOL: http
+      WEBHOOK_URL: http://127.0.0.1:5678/                 # webhooks LOCAUX seulement (relais : docs/n8n.md §5)
+      # Adresse affichée dans les liens de l'éditeur : https://<station>.<tailnet>.ts.net:8447/ si publiée par Tailscale
+      N8N_EDITOR_BASE_URL: ${N8N_URL_PUBLIQUE:-http://localhost:5678/}
+      N8N_SECURE_COOKIE: ${N8N_COOKIE_SECURE:-false}      # true dès que N8N_URL_PUBLIQUE est en https (étape 89)
+      N8N_SAMESITE_COOKIE: strict
+      N8N_PROXY_HOPS: ${N8N_PROXY_HOPS:-0}                # 1 derrière tailscale serve (X-Forwarded-For)
+      N8N_USER_FOLDER: /home/node
+      HOME: /home/node
+      # --- aucune télémétrie, aucun appel sortant de confort --------------------------------------------
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_DIAGNOSTICS_CONFIG_FRONTEND: ""
+      N8N_DIAGNOSTICS_CONFIG_BACKEND: ""
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_TEMPLATES_ENABLED: "false"
+      N8N_HIRING_BANNER_ENABLED: "false"
+      N8N_ONBOARDING_FLOW_DISABLED: "true"
+      N8N_AI_ENABLED: "false"
+      N8N_COMMUNITY_PACKAGES_ENABLED: "false"
+      N8N_PUBLIC_API_DISABLED: "true"
+      N8N_PUBLIC_API_SWAGGERUI_DISABLED: "true"
+      N8N_LICENSE_AUTO_RENEW_ENABLED: "false"
+      EXTERNAL_FRONTEND_HOOKS_URLS: ""
+      # --- garde-fous d'exécution -------------------------------------------------------------------------
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "true"                # $env interdit dans les nœuds (la clé de chiffrement est en variable)
+      N8N_RESTRICT_FILE_ACCESS_TO: /donnees               # nœuds fichiers limités aux montages en lecture seule ci-dessous
+      N8N_BLOCK_FILE_ACCESS_TO_N8N_FILES: "true"
+      NODES_EXCLUDE: '["n8n-nodes-base.executeCommand","n8n-nodes-base.ssh","n8n-nodes-base.ftp","n8n-nodes-base.git","n8n-nodes-base.localFileTrigger"]'
+      N8N_RUNNERS_MODE: internal                          # nœuds Code isolés dans un processus « task runner » interne
+      # --- base SQLite (/srv/si-app/n8n, copie cohérente par l'étape 88) ------------------------------------------
+      DB_TYPE: sqlite
+      DB_SQLITE_POOL_SIZE: "2"
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "336"                     # 14 jours d'historique d'exécutions
+      EXECUTIONS_DATA_PRUNE_MAX_COUNT: "5000"
+      # --- divers -------------------------------------------------------------------------------------------
+      GENERIC_TIMEZONE: Europe/Paris                      # fuseau IANA (heure d'été gérée), jamais de décalage figé
+      TZ: Europe/Paris
+      N8N_LOG_LEVEL: info
+      N8N_LOG_OUTPUT: console
+      NODE_OPTIONS: --max-old-space-size=768
+    volumes:
+      - ${N8N_DATA:-/srv/si-app/n8n}:/home/node/.n8n     # database.sqlite + config (UID dédié, 700) — non reconstructible
+      # LECTURE SEULE : uniquement les rapports utiles aux scénarios (docs/n8n.md §3)
+      - ${SI_ROOT:-/srv/si-kb}/20_NORMALISE/veeam:/donnees/veeam:ro       # (a) repli si si-connecteurs absent
+      - ${SI_ROOT:-/srv/si-kb}/50_OBSERVABILITE/veille:/donnees/veille:ro # (b) synthèse cloud-ok de si-veille
+      - ${SI_ROOT:-/srv/si-kb}/99_ADMIN/ecarts:/donnees/ecarts:ro         # (c) dernier passage de si-drift
+      # JAMAIS montés : 10_BRUT, 40_CONFIGURATIONS, 95_RESTREINT, zone secrets, /etc/si-ia, /var/run/docker.sock
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5678/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    deploy:
+      resources:
+        limits: { memory: "${N8N_MEMOIRE:-1g}", cpus: "1.0", pids: 512 }

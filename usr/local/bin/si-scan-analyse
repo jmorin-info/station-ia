@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# si-scan-analyse - analyste defensif de resultats de scan (09/12/2026, demande de l’administrateur)
+exec /usr/bin/python3 -I /opt/si-ia/outils/si_scan_analyse.py "$@"

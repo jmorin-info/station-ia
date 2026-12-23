@@ -1,0 +1,16 @@
+[Unit]
+Description=SI-IA profils CPU/GPU automatiques selon l'activité d'Ollama (si-perf-auto)
+After=ollama.service power-profiles-daemon.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/lib/si-ia/ops/si-perf-auto.sh demon
+Restart=on-failure
+RestartSec=10
+Slice=si-interactif.slice
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

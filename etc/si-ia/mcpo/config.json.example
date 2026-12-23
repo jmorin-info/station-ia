@@ -1,0 +1,128 @@
+{
+  "mcpServers": {
+    "si-local": {
+      "command": "/usr/local/bin/si-mcp-local"
+    },
+    "si-web": {
+      "command": "/usr/local/bin/si-mcp-web-local"
+    },
+    "si-graph": {
+      "command": "/usr/local/bin/si-mcp-graph",
+      "env": {
+        "SI_MCP_CLIENT": "local"
+      }
+    },
+    "si-connecteurs": {
+      "command": "/usr/local/bin/si-mcp-connecteurs",
+      "env": {
+        "SI_MCP_CLIENT": "local",
+        "SI_CONNECTEURS_JETON_FICHIER": "/run/credentials/si-mcpo.service/si-connecteurs-local"
+      }
+    },
+    "si-agent": {
+      "command": "/usr/local/bin/si-mcp-agent",
+      "env": {
+        "SI_MCP_CLIENT": "local",
+        "SI_AGENT_ORIGINE": "openwebui-mcpo",
+        "SI_AGENT_JETON_FICHIER": "/run/credentials/si-mcpo.service/si-agent-local"
+      }
+    },
+    "si-docs": {
+      "command": "/usr/local/bin/si-mcp-docs",
+      "env": {
+        "SI_MCP_CLIENT": "local"
+      }
+    },
+    "si-docs-fichiers": {
+      "command": "/usr/local/bin/si-mcp-docs",
+      "env": {
+        "SI_MCP_CLIENT": "local",
+        "SI_DOCS_MODE": "fichiers"
+      }
+    },
+    "si-team": {
+      "command": "/usr/local/bin/si-team",
+      "args": [
+        "mcp"
+      ],
+      "env": {
+        "SI_TEAM_CLIENT": "local"
+      }
+    },
+    "si-forensic-reseau": {
+      "command": "/usr/local/bin/si-mcp-forensic-reseau",
+      "env": {
+        "SI_MCP_CLIENT": "local"
+      }
+    },
+    "si-triage-fichier": {
+      "command": "/usr/local/bin/si-mcp-triage-fichier",
+      "env": {
+        "SI_MCP_CLIENT": "local"
+      }
+    },
+    "si-rag": {
+      "command": "/usr/local/bin/si-mcp-rag",
+      "env": {
+        "SI_MCP_CLIENT": "local"
+      }
+    },
+    "si-memoire": {
+      "command": "/usr/local/bin/si-mcp-memoire",
+      "env": {
+        "SI_MCP_CLIENT": "local"
+      }
+    },
+    "si-vmware": {
+      "command": "/usr/local/bin/si-mcp-vmware",
+      "env": {
+        "SI_MCP_CLIENT": "local"
+      }
+    },
+    "si-veeam": {
+      "command": "/usr/local/bin/si-mcp-veeam",
+      "env": {
+        "SI_MCP_CLIENT": "local"
+      }
+    },
+    "si-centreon": {
+      "command": "/usr/local/bin/si-mcp-centreon",
+      "env": {
+        "SI_MCP_CLIENT": "local"
+      }
+    },
+    "si-m365": {
+      "command": "/usr/local/bin/si-mcp-m365",
+      "env": {
+        "SI_MCP_CLIENT": "local"
+      }
+    },
+    "si-labops": {
+      "command": "/usr/local/bin/si-mcp-labops",
+      "env": {
+        "SI_MCP_CLIENT": "local"
+      }
+    },
+    "si-projet": {
+      "command": "/usr/local/bin/si-mcp-projet",
+      "env": {
+        "SI_MCP_CLIENT": "local"
+      }
+    },
+    "si-image": {
+      "command": "/usr/local/bin/si-mcp-image",
+      "env": {
+        "SI_MCP_CLIENT": "local"
+      }
+    },
+    "si-ingestion": {
+      "command": "/usr/local/bin/si-mcp-ingestion",
+      "env": {
+        "SI_MCP_CLIENT": "local"
+      }
+    },
+    "si-scan": {
+      "command": "/usr/local/bin/si-mcp-scan"
+    }
+  }
+}

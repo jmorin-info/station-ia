@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# si-connecteurs etat | tester <cible> | secret <cible> (lu sur stdin) | arret [--motif m] | reprise | verifier | selftest
+[[ $EUID -eq 0 ]] || { echo "Lancer avec sudo." >&2; exit 1; }
+export PYTHONDONTWRITEBYTECODE=1
+exec "/opt/si-ia/venv/bin/python" -I "/usr/local/lib/si-ia/connecteurs/si_connecteurs.py" "$@"

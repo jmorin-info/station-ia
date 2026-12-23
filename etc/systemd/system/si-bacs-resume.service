@@ -1,0 +1,5 @@
+[Unit]
+Description=SI-IA résumé quotidien des connexions des bacs à sable
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/si-bacs resume

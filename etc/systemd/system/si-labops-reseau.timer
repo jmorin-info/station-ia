@@ -1,0 +1,10 @@
+[Unit]
+Description=Re-pose idempotente du durcissement reseau labops (reseau cree ou recree apres le boot)
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Unit=si-labops-reseau-repose.service
+
+[Install]
+WantedBy=timers.target

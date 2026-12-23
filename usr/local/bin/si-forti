@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# si-forti : CLI FortiGate / FortiManager / Aruba en LECTURE par SSH (clés si-ssh), docs/acces-distant.md.
+# Copie root en /usr/local/bin/si-forti (étape 78). N'écrit jamais : les changements passent par FortiManager / runner N3.
+set -euo pipefail
+exec /usr/bin/python3 -I /usr/local/lib/si-ia/si_acces.py forti "$@"

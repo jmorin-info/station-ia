@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "admins_openwebui_uniquement": true,
+  "travail_preautorise": true,
+  "racine_travail": "/srv/si-kb/99_ADMIN/production/echange/travaux",
+  "interpreteurs": [
+    "bash",
+    "python",
+    "powershell",
+    "argv"
+  ],
+  "delai_max_travail_s": 3600,
+  "concurrence_max": 4,
+  "administration_root": "validation_si_agent_haute_confirmation_nominative_sans_totp",
+  "installations": "autorisees_si_necessaires_via_validation_si_agent",
+  "distant": "inventaire_si_agent_et_identites_existantes",
+  "mode_execution_par_defaut": "administration",
+  "plans_root": "validation_si_agent_haute_confirmation_nominative_du_plan_entier"
+}

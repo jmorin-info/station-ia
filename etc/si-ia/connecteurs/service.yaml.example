@@ -1,0 +1,23 @@
+ecoute: 127.0.0.1
+port: 8098
+sortie_max: 6000
+delais:
+  connexion: 3
+  lecture: 10
+reponse_max_octets: 4000000
+appels_simultanes: 3
+outils_par_minute: 30
+ca: /etc/si-ia/connecteurs/ca/exemple-ca.pem
+reseaux_autorises:
+- 192.0.2.0/24
+- 198.18.0.0/16
+- 198.19.0.0/16
+journal: /var/log/si-connecteurs/appels.jsonl
+syslog: true
+jetons:
+  claude: cred://jeton-claude
+  local: cred://jeton-local
+coffre:
+  adresse: https://127.0.0.1:8200
+  ca: /etc/si-ia/coffre/tls/ca.pem
+  montage_kv: kv

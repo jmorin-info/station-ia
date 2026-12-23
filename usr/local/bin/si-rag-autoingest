@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# si-rag-autoingest — ingestion incrementale planifiee des corpus EXEMPLE cures vers si_rag (RAG).
+# 10/12/2026 (demande de l’administrateur). appliquer=true ; dedup natif (hash) ; secrets expurges/ecartes par l'outil ;
+# n'indexe que des docs (.md .txt .rst .pdf .docx + images OCR). Racines CUREES (jamais /home/utilisateur complet :
+# dependances node_modules/site-packages + projets offensifs = exclus par construction).
+# Destination : /usr/local/bin/si-rag-autoingest (root:root 0755). Lance par le timer si-rag-autoingest.timer.
+set -uo pipefail
+
+export SI_INGEST_ROOTS="/srv/si-kb/rag/ingestion:/home/utilisateur/ingestion:/opt/si-ia/docs:/srv/si-kb/rag/dc"
+LOG=/var/log/si-ia/si-rag-autoingest.log
+mkdir -p /var/log/si-ia /srv/si-kb/rag/dc 2>/dev/null || true
+exec >>"$LOG" 2>&1
+echo "=== $(date '+%F %T') si-rag-autoingest (incremental) ==="
+cd /opt/si-ia/kb || { echo "  /opt/si-ia/kb introuvable"; exit 1; }
+
+for R in /opt/si-ia/docs /srv/si-kb/rag/dc /srv/si-kb/rag/ingestion /home/utilisateur/ingestion; do
+  [ -d "$R" ] || { echo "  (absent) $R"; continue; }
+  /opt/si-ia/venv/bin/python - "$R" <<'PY'
+import sys, si_ingestion
+R = sys.argv[1]
+try:
+    r = si_ingestion.ingest_dossier(R, appliquer=True, diffusion='local',
+                                    max_chunks=2000, max_fichiers=100000, recursif=True)
+    res = r.get('resultats', [])
+    st = {}
+    for c in res:
+        st[c.get('statut')] = st.get(c.get('statut'), 0) + 1
+    print("  %-30s trouves=%s traites=%s restants=%s statuts=%s"
+          % (R, r.get('fichiers_trouves'), len(res), r.get('restants'), st))
+except Exception as e:
+    print("  %-30s ERREUR %s: %s" % (R, type(e).__name__, e))
+PY
+done
+echo "=== fin $(date '+%F %T') ==="

@@ -1,0 +1,54 @@
+[Unit]
+Description=SI-IA génération locale d’images ComfyUI (localhost:8188)
+After=network.target ollama.service
+
+[Service]
+Type=simple
+User=si-comfyui
+Group=si-comfyui
+SupplementaryGroups=render video
+UMask=0027
+WorkingDirectory=/opt/si-ia/comfyui
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=HF_HUB_DISABLE_TELEMETRY=1
+Environment=RAYON_NUM_THREADS=4
+Environment=OMP_NUM_THREADS=4
+Environment=TOKENIZERS_PARALLELISM=false
+ExecStart=/opt/si-ia/venv-comfy-probe/bin/python /opt/si-ia/comfyui/main.py --listen 127.0.0.1 --port 8188 --models-directory /srv/si-app/comfyui/models --output-directory /srv/si-app/comfyui/output --temp-directory /srv/si-app/comfyui/temp --input-directory /srv/si-app/comfyui/input --user-directory /srv/si-app/comfyui/user --disable-auto-launch --disable-all-custom-nodes --lowvram
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+LimitNOFILE=8192
+MemoryMax=48G
+TasksMax=96
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=no
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+DevicePolicy=closed
+DeviceAllow=/dev/kfd rw
+DeviceAllow=/dev/dri/renderD128 rw
+ReadOnlyPaths=/opt/si-ia/comfyui /opt/si-ia/venv-comfy-probe /srv/si-app/comfyui/models
+ReadWritePaths=/srv/si-app/comfyui/output /srv/si-app/comfyui/temp /srv/si-app/comfyui/input /srv/si-app/comfyui/user
+
+[Install]
+WantedBy=multi-user.target

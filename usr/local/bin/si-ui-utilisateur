@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+exec /usr/bin/python3 -I /usr/local/lib/si-ia/si_ui_user.py "$@"

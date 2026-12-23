@@ -1,0 +1,19 @@
+# Accès réseau du Jupyter du Code Interpreter (étape 64, docs/production.md §4.4) : ajouté par l'étape 64 quand
+# JUPYTER_INTERNET=yes ou JUPYTER_RESEAU_INTERNE=yes (sinon network_mode: none, aucun réseau).
+#   docker compose -f docker-compose.jupyter.yml -f docker-compose.jupyter.bacs.yml …
+# Choix : on GARDE le socket UNIX + si-jupyter-pont pour Open WebUI (aucun port TCP du serveur Jupyter, ni publié ni
+# à l'écoute sur si-bacs : rien à joindre depuis le réseau, jeton inchangé) et on ajoute seulement une sortie par le
+# réseau « si-bacs » (adresse fixe, filtrée par si-bacs ; hôte et services de la station TOUJOURS bloqués).
+services:
+  jupyter:
+    network_mode: !reset null
+    networks:
+      bacs:
+        ipv4_address: ${BACS_IP_JUPYTER:-172.29.0.20}
+    dns: ["${BACS_DNS1:-1.1.1.1}", "${BACS_DNS2:-9.9.9.9}"]
+    sysctls: { net.ipv6.conf.all.disable_ipv6: 1 }
+
+networks:
+  bacs:
+    name: ${BACS_PONT:-si-bacs}
+    external: true

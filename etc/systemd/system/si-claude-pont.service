@@ -1,0 +1,52 @@
+[Unit]
+Description=SI-IA pont Open WebUI ↔ Claude Code (127.0.0.1:8099, abonnement de l'utilisateur, lecture seule)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=utilisateur
+Group=si-ia
+UMask=0007
+WorkingDirectory=/srv/si-kb/99_ADMIN/pont/travail
+Environment=HOME=/home/utilisateur
+Environment=PATH=/home/utilisateur/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PONT_HOTE=127.0.0.1
+Environment=PONT_PORT=8099
+Environment=PONT_JETON_FICHIER=/etc/si-ia/pont/api.token
+Environment=PONT_MCP_CONFIG=/etc/si-ia/pont/mcp.json
+Environment=PONT_DONNEES=/srv/si-kb/99_ADMIN/pont
+Environment=PONT_CLAUDE=/usr/bin/claude
+Environment=PONT_DELAI_S=1800
+Environment=PONT_PARALLELE=2
+Environment=PONT_FILE_ATTENTE=8
+Environment=PONT_WEB=yes
+Environment=PONT_RESTREINT=no
+Environment="PONT_MODELES=claude-opus=opus,claude-sonnet=sonnet,claude-haiku=haiku"
+ExecStart=/opt/si-ia/venv-pont/bin/python -I /opt/si-ia/pont/si_claude_pont.py
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+TimeoutStopSec=20
+Nice=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/si-kb/99_ADMIN/pont /home/utilisateur
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

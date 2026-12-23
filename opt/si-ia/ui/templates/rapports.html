@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block titre %}Rapports{% endblock %}
+{% block contenu %}
+<h1>Rapports</h1>
+<p class="note">État du SI, synthèses d'audits AD, synthèses d'observabilité, rapports d'obsolescence (lecture seule).</p>
+<table>
+  <tr><th>Date</th><th>Rapport</th></tr>
+  {% for r in rapports %}<tr><td>{{ r.date }}</td><td><a href="/rapports/voir?f={{ r.rel | urlencode }}">{{ r.rel }}</a></td></tr>
+  {% else %}<tr><td colspan="2">Aucun rapport.</td></tr>{% endfor %}
+</table>
+{% endblock %}

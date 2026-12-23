@@ -1,0 +1,25 @@
+[Unit]
+Description=SI-IA relais 127.0.0.1:8888 vers le Jupyter isolé (socket /run/si-jupyter/jupyter.sock)
+After=docker.service
+[Service]
+DynamicUser=yes
+SupplementaryGroups=si-ia
+ExecStart=/usr/bin/socat TCP-LISTEN:8888,bind=127.0.0.1,reuseaddr,fork,max-children=32 UNIX-CONNECT:/run/si-jupyter/jupyter.sock
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+CapabilityBoundingSet=
+LockPersonality=yes
+MemoryMax=128M
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block entete %}<meta http-equiv="refresh" content="30">{% endblock %}
+{% block titre %}Cellule SI{% endblock %}
+{% block contenu %}
+<h1>Cellule SI (équipe multi-agents locale)</h1>
+{% if erreur %}<p class="ko">{{ erreur }}</p>{% endif %}
+<section class="carte">
+  <h2>Nouvelle demande</h2>
+  <form method="post" action="/cellule">
+    <input type="hidden" name="csrf_jeton" value="{{ s.csrf }}">
+    <label>Demande (actifs, objectif, contraintes) <textarea name="demande" rows="5" maxlength="8000" required></textarea></label>
+    <label>Titre (facultatif) <input name="titre" maxlength="120"></label>
+    <label><input type="checkbox" name="rapide" value="oui"> Mode rapide (modèle rapide partout, sans révision)</label>
+    <label><input type="checkbox" name="escalade" value="oui"> Préparer un résumé d'escalade cloud-ok pour Claude Code</label>
+    <label>Classification de la demande
+      <select name="diffusion"><option value="local" selected>local (défaut)</option><option value="cloud-ok">cloud-ok (sans donnée personnelle ni détail sensible)</option></select></label>
+    <button type="submit">Soumettre</button>
+  </form>
+  <p class="note">Un dossier prend de 5 à 20 minutes ; un seul est instruit à la fois. La cellule n'exécute rien : elle produit un dossier de décision.</p>
+</section>
+<section class="carte">
+  <h2>File de travail</h2>
+  <table>
+    <tr><th>Identifiant</th><th>Soumis</th><th>Demandeur</th><th>Demande</th><th>Statut</th><th>Phase / dossier</th></tr>
+    {% for t in travaux|reverse %}
+    <tr><td>{{ t.id }}</td><td>{{ t.soumis }}</td><td>{{ t.demandeur }}</td><td>{{ t.demande }}</td>
+      <td class="{{ 'ok' if t.statut == 'termine' else ('ko' if t.statut == 'echec' else '') }}">{{ t.statut }}</td>
+      <td>{% if t.dossier %}<a href="/decisions/voir?f={{ t.dossier | urlencode }}">{{ t.dossier }}</a>{% else %}{{ t.phase or t.erreur }}{% endif %}</td></tr>
+    {% else %}<tr><td colspan="6">Aucun travail depuis le dernier démarrage de l'API.</td></tr>{% endfor %}
+  </table>
+</section>
+{% endblock %}

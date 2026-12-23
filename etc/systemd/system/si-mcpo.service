@@ -1,0 +1,30 @@
+[Unit]
+Description=SI-IA outils de la station pour Open WebUI (mcpo 127.0.0.1:8097 : si-local, si-web, si-graph en client local)
+After=network-online.target ollama.service docker.service si-web-passerelle.service
+Wants=network-online.target
+
+[Service]
+User=utilisateur
+Group=si-ia
+Slice=si-interactif.slice
+# la clé est lue au démarrage (pas dans le fichier d'unité) ; mcpo n'écoute que sur la boucle locale
+ExecStart=/bin/sh -c 'exec /opt/si-ia/venv-mcpo/bin/mcpo --host 127.0.0.1 --port 8097 --api-key "$(cat /etc/si-ia/mcpo/api.key)" --config /etc/si-ia/mcpo/config.json'
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/srv/si-kb
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,101 @@
+# /etc/si-ia/superviseur-alertes.conf : seuils et options de si-superviseur-alertes.
+#
+# Format KEY=VALEUR, un par ligne. Les lignes vides et celles qui commencent par # sont ignorees.
+# Tout ce qui est commente garde sa valeur par defaut (voir DEFAUTS dans si_superviseur_alertes.py).
+# Un changement est pris en compte au passage suivant (pas de redemarrage).
+# La variable d'environnement SI_SUPERVISEUR_<CLE> est PRIORITAIRE sur le fichier.
+# AUCUN SECRET dans ce fichier (il est en clair et peut etre lu par le compte de service).
+
+# =====================================================================================================================
+# Sources
+# =====================================================================================================================
+# Etat produit par le collecteur (lot A). Surveille aussi sa fraicheur (« collecteur muet »).
+ETAT_JSON=
+# Dossier ou sont ecrits l'etat d'alerte (anti-spam) et la liste publiable des alertes actives.
+DOSSIER_ETAT=
+#FICHIER_ETAT_ALERTES=alertes-etat.json
+#FICHIER_ALERTES_ACTIVES=alertes-actives.json
+
+# =====================================================================================================================
+# Courriel (relais interne : port 25, sans TLS, sans authentification -> aucun secret)
+# Reutilise le chemin d'envoi de si-audit-resume (a confirmer sur la station : systemctl cat si-audit-resume.service).
+# =====================================================================================================================
+MAIL_ACTIF=
+#MAIL_DE=si-superviseur@entreprise.example
+#SMTP_HOTE=smtp.entreprise.example
+#SMTP_PORT=25
+
+# =====================================================================================================================
+# Anti-spam
+# =====================================================================================================================
+#MAX_MAILS_HEURE=6      # au-dela, les courriels sont supprimes (trace dans le journal / syslog) : anti-boucle
+#RAPPEL_H=24            # re-amorcage : re-rappel d'une alerte toujours presente apres N heures (0 = jamais)
+#CONFIRMATIONS=2        # passages consecutifs en defaut avant d'alerter (anti-battement) ; critiques immediats ignores
+
+# =====================================================================================================================
+# Familles de regles : oui | non
+# =====================================================================================================================
+#CHECK_COLLECTEUR=oui   # « surveillant du surveillant » : etat.json absent / illisible / perime
+#CHECK_AGENTS=oui       # agent bloque en attente, actif trop long, agents en erreur
+#CHECK_TIMERS=oui       # minuteur si-* en echec
+#CHECK_SERVICES=oui     # service attendu inactif / absent
+#CHECK_MCPO=oui         # serveur(s) d'outils mcpo KO
+#CHECK_GPU=oui          # VRAM saturee en continu / « spin »
+#CHECK_DISQUE=oui       # disque bas
+#CHECK_JOURNALD=oui     # pic d'erreurs recentes dans journald
+
+# =====================================================================================================================
+# Seuils -- collecteur
+# =====================================================================================================================
+# etat.json considere muet au-dela de ce delai. Le contrat prevoit une collecte toutes les 30 s -> 120 s = 4 cycles manques.
+#COLLECTEUR_PERIME_S=120
+
+# =====================================================================================================================
+# Seuils -- agents
+# =====================================================================================================================
+#AGENT_ATTENTE_MAX_MIN=10        # agent en « attente » plus longtemps = bloque (ex. Codex « attente » > 10 min)
+#AGENT_ACTIF_MAX_MIN=60          # agent en « actif » plus longtemps = tache longue / qui n'avance plus (0 = ne pas verifier)
+#AGENTS_ERREUR_SEUIL=1           # nombre d'agents en etat « erreur » qui declenche une alerte
+#AGENT_ATTENTE_CRITIQUE_MIN=0    # 0 = l'attente reste ATTENTION ; sinon duree (min) au-dela de laquelle elle passe CRITIQUE
+
+# =====================================================================================================================
+# Seuils -- services attendus (lus dans etat.services ; un service attendu absent de l'etat est aussi signale)
+# si-mcpo et ollama, inactifs, sont traites en CRITIQUE. Ajuster la liste selon ce que le collecteur remonte.
+# =====================================================================================================================
+SERVICES_ATTENDUS=
+# Exemple elargi (decommenter si le collecteur remonte ces unites) :
+#SERVICES_ATTENDUS=si-mcpo ollama si-team-api si-agent docker si-superviseur-collecte
+
+# =====================================================================================================================
+# Seuils -- mcpo
+# =====================================================================================================================
+#MCPO_KO_CRITIQUE=non   # oui = un serveur mcpo KO est CRITIQUE ; non = ATTENTION (mcpo racine injoignable reste CRITIQUE)
+
+# =====================================================================================================================
+# Seuils -- GPU (RX 7900 GRE 16 Go ; valeurs lues dans etat.gpu, aucune commande GPU lancee)
+# =====================================================================================================================
+#GPU_VRAM_ATTENTION_PCT=97
+#GPU_VRAM_CRITIQUE_PCT=99
+#GPU_SPIN_PCT=85        # VRAM a ce niveau SANS modele charge ni agent actif = « spin » suspect (cf. incident ComfyUI)
+
+# =====================================================================================================================
+# Seuils -- disque (pourcentages d'occupation ; champs etat.disque.racine_pct et modeles_pct)
+# =====================================================================================================================
+#DISQUE_ATTENTION_PCT=85
+#DISQUE_CRITIQUE_PCT=95
+
+# =====================================================================================================================
+# Seuils -- journald (lecture seule : pic d'entrees de priorite <= JOURNALD_PRIO sur une unite en N minutes)
+# =====================================================================================================================
+UNITES_JOURNALD=
+#JOURNALD_FENETRE_MIN=5
+#JOURNALD_PRIO=3        # 3 = err et plus grave (0 emerg .. 7 debug)
+#JOURNALD_SEUIL=10      # nombre d'entrees dans la fenetre avant d'alerter
+
+# =====================================================================================================================
+# Trace structuree (option --journald)
+# =====================================================================================================================
+#SYSLOG_FACILITY=local6
+MAIL_A=
+MAIL_DE=
+AGENT_ATTENTE_CRITIQUE_MIN=

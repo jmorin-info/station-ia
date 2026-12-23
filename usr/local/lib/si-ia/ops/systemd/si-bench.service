@@ -1,0 +1,10 @@
+[Unit]
+Description=SI-IA mesure de performance hebdomadaire (si-bench)
+After=ollama.service docker.service
+
+[Service]
+Type=oneshot
+User=@SI_USER@
+Group=si-ia
+ExecStart=/usr/local/lib/si-ia/ops/bench.sh --planifie --etiquette hebdo
+TimeoutStartSec=3600

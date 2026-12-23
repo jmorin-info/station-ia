@@ -1,0 +1,13 @@
+# 09/12/2026 (demande de l’administrateur)  Installe DESACTIVE. Identique a : si-planif timer veille-quotidienne
+[Unit]
+Description=SI-IA planif : Veille quotidienne : nouveautes du corpus RAG (depot-rag)
+
+[Timer]
+OnCalendar=*-*-* 05:45:00
+Unit=si-planif@veille-quotidienne.service
+Persistent=true
+RandomizedDelaySec=0
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

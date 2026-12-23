@@ -1,0 +1,18 @@
+# - 09/12/2026 (demande de l’administrateur) - proxy d'activation ComfyUI (systemd-socket-proxyd)
+# Demarre ComfyUI (Requires), attend que 8189 reponde (jusqu'a 150 s), relaie 8188 -> 8189.
+# Sans connexion pendant 10 min le proxy se ferme ; son ExecStopPost arrete alors ComfyUI (libere le coeur CPU, RAM, VRAM).
+[Unit]
+Description=Proxy d'activation ComfyUI (8188 -> 8189)
+Requires=si-comfyui.service
+After=si-comfyui.service
+Requires=si-comfyui.socket
+After=si-comfyui.socket
+
+[Service]
+Type=simple
+TimeoutStartSec=170
+ExecStartPre=/bin/bash -c 'for i in $(seq 1 150); do (exec 3<>/dev/tcp/127.0.0.1/8189) 2>/dev/null && exit 0; sleep 1; done; exit 1'
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --exit-idle-time=10min 127.0.0.1:8189
+ExecStopPost=-/bin/systemctl stop --no-block si-comfyui.service
+PrivateTmp=yes
+NoNewPrivileges=yes

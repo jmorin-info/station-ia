@@ -1,0 +1,57 @@
+# Domaines de confiance (documentation éditeurs, veille). En mode WEB_MODE=strict (défaut), seuls ces domaines
+# sont lus par si-web / si-veille et seuls leurs résultats de recherche sont conservés.
+# Un domaine couvre ses sous-domaines (cert.ssi.gouv.fr couvre www.cert.ssi.gouv.fr ; docs.fortinet.com ne couvre
+# PAS fortinet.com). Copié en /etc/si-ia/web/domaines-confiance.txt par l'étape 63, jamais écrasé ensuite :
+# c'est la copie qui fait foi. Tout domaine ajouté doit AUSSI être autorisé en sortie (pare-feu / proxy de
+# l'entreprise) : liste à jour par « si-veille flux-sortants ». Un domaine par ligne ; « # » = commentaire.
+
+# --- Fortinet
+docs.fortinet.com
+community.fortinet.com
+fortiguard.com                 # avis PSIRT (www.fortiguard.com)
+fortiguard.fortinet.com        # avis PSIRT (nouvelle adresse)
+filestore.fortinet.com         # flux RSS PSIRT
+
+# --- HPE Aruba Networking (techdocs renvoie souvent 403 aux accès automatisés : dépôt manuel des PDF)
+arubanetworking.hpe.com
+support.hpe.com
+csaf.arubanetworks.com
+
+# --- Microsoft
+learn.microsoft.com
+techcommunity.microsoft.com
+support.microsoft.com
+msrc.microsoft.com             # couvre api.msrc.microsoft.com (CVRF, RSS)
+
+# --- VMware (Broadcom)
+knowledge.broadcom.com
+techdocs.broadcom.com
+support.broadcom.com
+
+# --- Veeam
+helpcenter.veeam.com
+www.veeam.com                  # articles KB (bulletins de sécurité kbNNNN)
+
+# --- ESET
+help.eset.com
+support.eset.com
+
+# --- 3CX (couvre www.3cx.com)
+3cx.com
+
+# --- Outils de la station
+ollama.com
+github.com
+raw.githubusercontent.com
+docs.openwebui.com
+docs.searxng.org
+docs.docker.com
+ubuntu.com                     # avis de sécurité Ubuntu (USN)
+
+# --- Vulnérabilités, autorités
+nvd.nist.gov                   # couvre services.nvd.nist.gov (API 2.0)
+cve.org
+cert.ssi.gouv.fr
+cyber.gouv.fr
+cisa.gov
+first.org                      # EPSS (facultatif)

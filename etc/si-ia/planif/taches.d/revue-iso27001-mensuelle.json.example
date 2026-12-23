@@ -1,0 +1,17 @@
+{
+  "nom": "revue-iso27001-mensuelle",
+  "description": "Revue mensuelle de controles ISO 27001 (perimetre IA locale)",
+  "actif": true,
+  "planification": "*-*-01 02:30:00",
+  "mode": "par_element",
+  "checklist": "/etc/si-ia/planif/checklists/iso27001-ia-locale.json",
+  "role": "conformite",
+  "diffusion": "local",
+  "prompt": "Pour le controle ISO 27001:2022 ci-dessous, evalue a partir des seules donnees fournies : statut (Conforme / A surveiller / Ecart / Non evaluable), constat factuel en 3 lignes maximum, preuve citee (chiffre ou fichier), action recommandee pour un humain. Ne conclus pas « Conforme » sans preuve dans les donnees.",
+  "delai_total_s": 7200,
+  "sortie": {
+    "fichier": true,
+    "mail": true,
+    "sujet": "Revue mensuelle ISO 27001 - IA locale"
+  }
+}

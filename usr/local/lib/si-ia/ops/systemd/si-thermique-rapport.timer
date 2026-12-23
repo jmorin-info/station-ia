@@ -1,0 +1,11 @@
+[Unit]
+Description=Rapport thermique au démarrage puis toutes les quatre heures
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=4h
+AccuracySec=1min
+Unit=si-thermique-rapport.service
+
+[Install]
+WantedBy=timers.target

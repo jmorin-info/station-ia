@@ -1,0 +1,87 @@
+# Terminal « Open Terminal » d'Open WebUI 0.12.3 (étape 69, docs/terminal.md), projet « si-ia-terminal ».
+# ATTENTION : cette configuration de base seule est restreinte. La configuration déployée peut la superposer avec
+# docker-compose.terminal.full-access.yml ; cet override retire l'isolation et donne un accès root à l'hôte via /host.
+# Vérifier les fichiers Compose actifs et l'inspection du conteneur avant d'affirmer qu'il s'agit d'un bac isolé.
+# Protocole (vérifié dans /app/backend/open_webui : routers/terminals.py, routers/configs.py, utils/terminals.py) :
+#   Open WebUI (réseau hôte) → http://127.0.0.1:${TERMINAL_PORT} : /api/config, /openapi.json (outils exposés au modèle),
+#   /files/*, /skills/*, WebSocket /api/terminals/<session> (1er message {"type":"auth","token":…}) ; jeton Bearer.
+# Réseau :
+#   - « terminal » est relié à un réseau Docker interne (internal: true) pour le relais ; SANS autre réseau il n'a
+#     aucune sortie (TERMINAL_INTERNET=no et TERMINAL_RESEAU_INTERNE=no) ;
+#   - avec Internet et/ou les réseaux internes, l'étape 69 ajoute docker-compose.terminal.bacs.yml : réseau « si-bacs »
+#     (172.29.0.0/24, adresse fixe) filtré par si-bacs (bacs/si-bacs, docs/terminal.md §7) : hôte et services de la
+#     station TOUJOURS bloqués, Tailscale bloqué, réseaux internes journalisés et coupés par le kill switch de si-agent ;
+#   - « relais » (socat, même image, utilisateur nobody) est le seul pont vers Open WebUI : il écoute sur
+#     127.0.0.1:${TERMINAL_PORT} de l'hôte et ne transmet qu'au port 8000 de « terminal ».
+# Droits : l'IA est ROOT DANS le conteneur (apt, pip, compilation, capture) — jamais privileged, capacités réduites à
+#   CHOWN DAC_OVERRIDE FOWNER SETUID SETGID KILL NET_RAW, seccomp et AppArmor par défaut de Docker, no-new-privileges,
+#   limites CPU/mémoire/PID ; racine inscriptible (perdue à la recréation du conteneur) ; persistants : home/ et echange/.
+#   Aucun accès aux secrets, à /etc/si-ia, à /srv/si-kb ni au socket Docker.
+# Variables : /etc/si-ia/si-ia.env (lien .env) ; l'étape 69 exporte TERMINAL_GID_ECHANGE (groupe si-ia : partage du
+# dossier d'échange avec l'utilisateur de la station). Recréer par « sudo ./install.sh 69 ».
+name: si-ia-terminal
+services:
+  terminal:
+    build:
+      context: ./terminal
+      args:
+        BASE_IMAGE: ${TERMINAL_BASE_IMAGE:-python:3.12-slim}
+        OPEN_TERMINAL_VERSION: ${OPEN_TERMINAL_VERSION:-}
+        TERMINAL_UID: ${TERMINAL_UID:-30030}
+    image: si-ia-terminal:local
+    restart: unless-stopped
+    hostname: terminal-isole
+    user: "0:0"                               # root DANS le conteneur seulement (capacités réduites ci-dessous)
+    group_add: ["${TERMINAL_GID_ECHANGE:-30030}"]
+    init: true
+    read_only: false                          # apt / dpkg ; modifications perdues à la recréation du conteneur
+    tmpfs: ["/tmp:size=512m,mode=1777"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL, NET_RAW]
+    security_opt: ["no-new-privileges:true"]  # root direct (pas de sudo) ; seccomp/AppArmor par défaut conservés
+    privileged: false
+    ipc: private
+    sysctls: { net.ipv6.conf.all.disable_ipv6: 1 }
+    networks: [interne]                       # AUCUN port publié ; sortie seulement par docker-compose.terminal.bacs.yml
+    env_file: ["${TERMINAL_ENV_FILE:-/etc/si-ia/terminal/terminal.env}"]   # root 600 : OPEN_TERMINAL_API_KEY
+    environment:
+      HOME: /root
+      TZ: Europe/Paris
+      PIP_NO_INDEX: "1"                       # sans réseau : paquets .whl déposés dans ~/echange (levé par *.bacs.yml)
+    working_dir: /root
+    volumes:
+      - ${TERMINAL_DATA:-/srv/si-app/terminal}/home:/root
+      - ${TERMINAL_DATA:-/srv/si-app/terminal}/echange:/root/echange
+      # JAMAIS montés : /etc/si-ia, /srv/si-kb, zone secrets, /var/run/docker.sock, ~/.claude
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    deploy:
+      resources:
+        limits: { memory: "${TERMINAL_MEMOIRE:-2g}", cpus: "${TERMINAL_CPUS:-2.0}", pids: 256 }
+
+  relais:
+    image: si-ia-terminal:local
+    pull_policy: never
+    restart: unless-stopped
+    depends_on: [terminal]
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [interne, publication]
+    ports: ["127.0.0.1:${TERMINAL_PORT:-8105}:8000"]   # local uniquement ; Open WebUI (réseau hôte) s'y connecte
+    command: ["socat", "TCP-LISTEN:8000,fork,reuseaddr,max-children=32", "TCP:terminal:8000"]
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
+    deploy:
+      resources:
+        limits: { memory: 64m, cpus: "0.5", pids: 64 }
+
+networks:
+  interne:
+    internal: true                            # pas de passerelle : aucune route vers l'extérieur
+    driver_opts: { com.docker.network.bridge.name: si-term-int }
+  publication:
+    driver_opts: { com.docker.network.bridge.name: si-term-pub }

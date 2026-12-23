@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/bin/python3 -I /usr/local/lib/si-ia/ops/si_openwebui_update.py "$@"

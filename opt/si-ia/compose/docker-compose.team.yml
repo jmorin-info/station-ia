@@ -1,0 +1,79 @@
+# Interface de gestion de la station IA (étape 75), projet Compose séparé « si-ia-team ».
+# Variables : /etc/si-ia/si-ia.env (lien .env du dossier compose) ; SI_UID / SI_GID fournis par l'étape 75.
+# Lancement manuel : cd /opt/si-ia/compose && SI_UID=$(id -u) SI_GID=$(getent group si-ia | cut -d: -f3) \
+#                    docker compose -f docker-compose.team.yml up -d --build
+name: si-ia-team
+services:
+  gestion:
+    build:
+      context: ../ui
+      args:
+        BASE_IMAGE: ${UI_BASE_IMAGE:-python:3.12-slim}
+    image: si-ia-gestion:local
+    restart: unless-stopped
+    network_mode: host                 # joint Ollama, Qdrant et l'API de la cellule sur 127.0.0.1 ; n'écoute que sur UI_BIND
+    user: "${SI_UID:-1000}:${SI_GID:-1000}"
+    group_add: ["${SI_GID:-973}"]       # lecture des secrets de session root:si-ia et du jeton de coffre en 0640
+    read_only: true
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      UI_BIND: ${UI_BIND:-127.0.0.1}   # ne jamais exposer : accès par tunnel SSH depuis le réseau d'administration
+      UI_PORT: ${UI_PORT:-8090}
+      UI_HOSTS: ${UI_HOSTS:-127.0.0.1,localhost}
+      UI_COOKIE_SECURE: ${UI_COOKIE_SECURE:-false}   # true derrière un mandataire HTTPS (oauth2-proxy)
+      SI_KB_DIR: /app/kb
+      TMPDIR: ${SI_ROOT}/depot/.partiel  # gros dépôts : pas de fichier temporaire en mémoire
+    volumes:
+      # configuration et code partagés (lecture seule)
+      - /etc/si-ia/si-ia.env:/etc/si-ia/si-ia.env:ro
+      - /etc/si-ia/ui:/etc/si-ia/ui:ro
+      - /etc/si-ia/team/api.token:/etc/si-ia/team/api.token:ro
+      # Passerelle locale pour les secrets API, token d'administration seul (valeurs des secrets jamais montées).
+      - /etc/si-ia/connecteurs/ui-admin.token:/etc/si-ia/connecteurs/ui-admin.token:ro
+      # si-agent (étape 81) : jeton du canal « ui » — validation possible seulement AVEC le code TOTP du validateur
+      - /etc/si-ia/agent/ui:/etc/si-ia/agent/ui:ro
+      - ${SI_APP}/kb:/app/kb:ro
+      # lecture seule : état, rapports, administration
+      - ${SI_ROOT}/00_LISEZMOI:${SI_ROOT}/00_LISEZMOI:ro
+      - ${SI_ROOT}/20_NORMALISE/audits:${SI_ROOT}/20_NORMALISE/audits:ro
+      - ${SI_ROOT}/50_OBSERVABILITE/syntheses:${SI_ROOT}/50_OBSERVABILITE/syntheses:ro
+      - ${SI_ROOT}/99_ADMIN:${SI_ROOT}/99_ADMIN:ro
+      # écriture limitée : journal / registres de l'interface, propositions, décisions humaines, boîte de dépôt
+      - ${SI_ROOT}/99_ADMIN/ui:${SI_ROOT}/99_ADMIN/ui
+      - ${SI_ROOT}/30_DOCUMENTATION/_propositions:${SI_ROOT}/30_DOCUMENTATION/_propositions
+      - ${SI_ROOT}/80_MEMOIRE_OPERATIONNELLE/decisions:${SI_ROOT}/80_MEMOIRE_OPERATIONNELLE/decisions
+      - ${SI_ROOT}/depot:${SI_ROOT}/depot
+      # JAMAIS montés : 10_BRUT, 40_CONFIGURATIONS, 95_RESTREINT, zone secrets, /var/run/docker.sock
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('UI_PORT', '8090') + '/sante', timeout=5)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    deploy:
+      resources:
+        limits: { memory: 512m }
+
+  # --- OPTION SSO Entra ID (docs/interfaces.md §2.4) : oauth2-proxy DEVANT l'interface, l'authentification locale
+  # restant active (défense en profondeur). Désactivé : à décommenter après création de l'application Entra [SI – GO].
+  # oauth2-proxy:
+  #   image: quay.io/oauth2-proxy/oauth2-proxy:<VERSION_FIGEE>
+  #   restart: unless-stopped
+  #   network_mode: host
+  #   read_only: true
+  #   cap_drop: [ALL]
+  #   security_opt: ["no-new-privileges:true"]
+  #   env_file: [/etc/si-ia/ui/oauth2-proxy.env]   # root:root 600 : OAUTH2_PROXY_CLIENT_SECRET, OAUTH2_PROXY_COOKIE_SECRET
+  #   environment:
+  #     OAUTH2_PROXY_PROVIDER: entra-id
+  #     OAUTH2_PROXY_OIDC_ISSUER_URL: https://login.microsoftonline.com/<TENANT_ID>/v2.0
+  #     OAUTH2_PROXY_CLIENT_ID: <ID_APPLICATION>
+  #     OAUTH2_PROXY_HTTP_ADDRESS: 127.0.0.1:8089
+  #     OAUTH2_PROXY_UPSTREAMS: http://127.0.0.1:8090/
+  #     OAUTH2_PROXY_REDIRECT_URL: http://localhost:8089/oauth2/callback
+  #     OAUTH2_PROXY_EMAIL_DOMAINS: entreprise.example
+  #     OAUTH2_PROXY_ALLOWED_GROUPS: <OBJECT_ID_GROUPE_GG_IA_GESTION>
+  #     OAUTH2_PROXY_COOKIE_SECURE: "false"         # true si HTTPS
+  #     OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"

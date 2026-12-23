@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Instance du modèle local (Open WebUI via mcpo, 127.0.0.1) : ne JAMAIS la déclarer dans Claude Code
+export SI_MCP_CLIENT=local
+exec "/opt/si-ia/venv/bin/python" "/opt/si-ia/kb/si_mcp_web.py" "$@"

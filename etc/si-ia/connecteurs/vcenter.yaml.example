@@ -1,0 +1,42 @@
+connecteur: vcenter
+cibles:
+  vcenter:
+    active: false
+    url: https://vcenter.entreprise.example
+    utilisateur: svc-lecture@vsphere.local
+    secret: ''
+    options:
+      vim25_release: 8.0.3.0
+      dossier_racine: group-d1
+points:
+  session:
+    methode: POST
+    nature: jeton-session
+    chemin: /api/session
+  vm_liste:
+    chemin: /api/vcenter/vm
+    params:
+    - names
+    - power_states
+    - hosts
+    - clusters
+  vm_detail:
+    chemin: /api/vcenter/vm/{vm}
+  vm_identite:
+    chemin: /api/vcenter/vm/{vm}/guest/identity
+  hotes:
+    chemin: /api/vcenter/host
+    params:
+    - connection_states
+  datastores:
+    chemin: /api/vcenter/datastore
+  vim_login:
+    methode: POST
+    nature: jeton-session
+    chemin: /sdk/vim25/{release}/SessionManager/SessionManager/Login
+  vim_alarmes:
+    chemin: /sdk/vim25/{release}/Folder/{dossier}/triggeredAlarmState
+  vim_alarme:
+    chemin: /sdk/vim25/{release}/Alarm/{alarme}/info
+  vim_nom:
+    chemin: /sdk/vim25/{release}/{type}/{moref}/name

@@ -1,0 +1,29 @@
+[Unit]
+Description=SI-IA agent d'exécution encadrée (127.0.0.1:8100 : N1 lecture, N3 validée, N4 bornée ; docs/agent.md)
+After=network-online.target docker.service
+Wants=network-online.target
+ConditionPathExists=!/etc/si-ia/agent/ARRET
+
+[Service]
+User=si-agent
+Group=si-agent
+SupplementaryGroups=si-ia
+Slice=si-interactif.slice
+UMask=0007
+Environment=HOME=/var/lib/si-agent SSH_AUTH_SOCK=/run/si-agent/ssh-agent.sock PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -I /usr/local/lib/si-ia/si_agent.py serve --port 8100
+Restart=on-failure
+RestartSec=5
+# sudo (assistant station) : NoNewPrivileges et le filtrage des capacités doivent rester ouverts
+ProtectSystem=strict
+ReadWritePaths=/var/lib/si-agent /var/log/si-agent /run/si-agent /srv/si-kb/99_ADMIN/agent -/srv/si-kb/99_ADMIN/acces-distant -/run/sudo -/run/sudo-rs -/srv/si-kb/depot/.partiel -/srv/si-kb/99_ADMIN/pont/travail
+ProtectHome=read-only
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

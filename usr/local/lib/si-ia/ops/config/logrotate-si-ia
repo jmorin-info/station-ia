@@ -1,0 +1,20 @@
+# SI-IA (étape 86) : rotation des journaux du package (le journal d'audit MCP est conservé 24 mois)
+/var/log/si-ia-install.log {
+    monthly
+    rotate 6
+    compress
+    missingok
+    notifempty
+    # /var/log appartient au groupe syslog (Ubuntu)
+    su root syslog
+}
+@SI_ROOT@/99_ADMIN/journal-mcp.jsonl {
+    monthly
+    rotate 24
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    su @SI_USER@ si-ia
+}

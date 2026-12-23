@@ -1,0 +1,9 @@
+[Unit]
+Description=SI-IA sauvegarde Gitea (gitea dump)
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/si-gitea sauvegarde
+Nice=15
+IOSchedulingClass=idle
+PrivateTmp=yes

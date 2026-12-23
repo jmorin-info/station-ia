@@ -1,0 +1,11 @@
+# SI-IA – tranche « de fond » : indexation, état du SI, écarts/dérive, évaluation, veille, métriques, supervision.
+# Faible priorité CPU/IO ; MemoryHigh freine (sans tuer) une tâche qui gonfle. NB : IOWeight n'agit sur NVMe que
+# si le contrôleur io.cost ou BFQ est actif (ordonnanceur « none » : voir docs/performance.md).
+[Unit]
+Description=SI-IA tranche de fond (tâches planifiées)
+Before=slices.target
+
+[Slice]
+CPUWeight=20
+IOWeight=20
+MemoryHigh=12G

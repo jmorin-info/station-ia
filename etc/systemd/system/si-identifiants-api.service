@@ -1,0 +1,54 @@
+[Unit]
+Description=SI-IA passerelle locale d'enregistrement des credentials API chiffrés
+After=network.target si-connecteurs.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+SupplementaryGroups=tss
+UMask=0077
+LoadCredential=jeton:/etc/si-ia/connecteurs/ui-admin.token
+LoadCredential=jeton-execution:/etc/si-ia/execution/jeton
+Environment=CREDENTIALS_DIRECTORY=%d
+ExecStart=/usr/bin/python3 -I /usr/local/lib/si-ia/execution/identifiants_api.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=no
+DevicePolicy=closed
+DeviceAllow=/dev/null rw
+DeviceAllow=/dev/zero rw
+DeviceAllow=/dev/random r
+DeviceAllow=/dev/urandom r
+DeviceAllow=/dev/tpmrm0 rw
+DeviceAllow=/dev/tpm0 rw
+ReadWritePaths=/etc/credstore.encrypted /etc/systemd/system/si-connecteurs.service.d /etc/si-ia/connecteurs/api-personnalisees /var/log/si-identifiants-api
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+MemoryMax=256M
+TasksMax=16
+TimeoutStopSec=10
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target

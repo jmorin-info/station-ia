@@ -1,0 +1,23 @@
+connecteur: eset
+cibles:
+  eset:
+    active: false
+    url: https://198.18.10.20:9443
+    utilisateur: svc-lecture
+    secret: ''
+points:
+  jeton:
+    methode: POST
+    nature: jeton-session
+    chemin: /GetTokens
+  postes:
+    chemin: /v1/devices
+    params:
+    - pageSize
+    - pageToken
+  detections:
+    chemin: /v1/detections
+    params:
+    - pageSize
+    - pageToken
+    - startTime

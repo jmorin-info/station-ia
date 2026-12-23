@@ -1,0 +1,14 @@
+# 10/12/2026 (demande de l’administrateur) - pose par installer-superviseur.sh (lot D).
+[Unit]
+Description=SI-IA superviseur : surveillance proactive toutes les 60 secondes
+
+[Timer]
+# Demarre apres la 1re collecte (OnBootSec 75 s > collecte 30 s) puis cadence 60 s.
+OnBootSec=75s
+OnUnitActiveSec=60s
+AccuracySec=5s
+Persistent=false
+Unit=si-superviseur-alertes.service
+
+[Install]
+WantedBy=timers.target

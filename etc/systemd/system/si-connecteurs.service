@@ -1,0 +1,46 @@
+[Unit]
+Description=SI-IA connecteurs de lecture temps réel N1 (127.0.0.1:8098, GET imposé, liste blanche)
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=!/etc/si-ia/connecteurs/ARRET
+
+[Service]
+User=si-connecteurs
+Group=si-connecteurs
+LoadCredential=jeton-claude:/etc/si-ia/connecteurs/jeton-claude
+LoadCredential=jeton-local:/etc/si-ia/connecteurs/jeton-local
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/si-ia/venv/bin/python -I /usr/local/lib/si-ia/connecteurs/si_connecteurs.py serve
+Restart=on-failure
+RestartSec=10
+UMask=0027
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/log/si-connecteurs
+InaccessiblePaths=-/srv/si-kb -/srv/si-secrets -/srv/si-restreint
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost 192.0.2.0/24 198.18.0.0/16 198.19.0.0/16
+MemoryMax=512M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,13 @@
+[Unit]
+Description=SI-IA purge des fichiers produits par si-docs (> 90 jours)
+[Service]
+Type=oneshot
+User=utilisateur
+Group=si-ia
+ExecStart=/usr/local/bin/si-docs purger 90
+Nice=15
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/si-kb/99_ADMIN/production
+ProtectHome=read-only
+PrivateTmp=yes

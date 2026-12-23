@@ -1,0 +1,21 @@
+connecteur: centreon
+cibles:
+  centreon:
+    active: false
+    url: https://198.18.10.4
+    utilisateur: svc-lecture
+    secret: ''
+points:
+  connexion:
+    methode: POST
+    nature: jeton-session
+    chemin: /centreon/api/latest/login
+  ressources:
+    chemin: /centreon/api/latest/monitoring/resources
+    params:
+    - limit
+    - page
+    - states[]
+    - types[]
+    - statuses[]
+    - search

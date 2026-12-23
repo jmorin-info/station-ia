@@ -1,0 +1,37 @@
+[Unit]
+Description=SI-IA reclassement local (BAAI/bge-reranker-v2-m3, CPU) 127.0.0.1:8093
+After=network.target
+RequiresMountsFor=/srv/si-kb
+[Service]
+Type=simple
+User=utilisateur
+Group=si-ia
+ExecStart=/usr/local/bin/si-rerank serve
+Environment=SI_RERANK_DIR=/srv/si-kb/models/rerank/bge-reranker-v2-m3
+Environment=OMP_NUM_THREADS=16
+Environment=MKL_NUM_THREADS=16
+Environment=TOKENIZERS_PARALLELISM=false
+Environment=HF_HUB_OFFLINE=1
+Environment=TRANSFORMERS_OFFLINE=1
+Environment=HF_HUB_DISABLE_TELEMETRY=1
+Environment=HOME=/tmp
+Restart=on-failure
+RestartSec=10
+# priorité normale (pas de Nice), mais threads limités et une inférence à la fois : le LLM n'est pas gêné
+CPUWeight=100
+MemoryMax=8G
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictSUIDSGID=yes
+LockPersonality=yes
+[Install]
+WantedBy=multi-user.target

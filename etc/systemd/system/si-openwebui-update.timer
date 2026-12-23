@@ -1,0 +1,11 @@
+[Unit]
+Description=Vérification quotidienne des mises à jour Open WebUI
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 Europe/Paris
+RandomizedDelaySec=10min
+Persistent=true
+Unit=si-openwebui-update.service
+
+[Install]
+WantedBy=timers.target

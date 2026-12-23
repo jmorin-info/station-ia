@@ -1,0 +1,14 @@
+[Unit]
+Description=si-models-sync : integration automatique des modeles Ollama dans le registre (additif, ne change jamais le defaut)
+After=ollama.service
+Wants=ollama.service
+
+[Service]
+Type=oneshot
+Nice=10
+IOSchedulingClass=idle
+ExecStart=/usr/bin/python3 -I /opt/si-ia/kb/si_models_sync.py --appliquer --cache /var/lib/si-ia/models-sync/mesures.json
+# Confinement leger : n'ecrit que le registre, ses sauvegardes et son cache.
+ReadWritePaths=/etc/si-ia /var/lib/si-ia
+ProtectHome=yes
+TimeoutStartSec=3600

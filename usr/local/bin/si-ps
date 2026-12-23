@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# si-ps : PowerShell distant encadré (docs/acces-distant.md). Copie root en /usr/local/bin/si-ps (étape 78).
+# Interpréteur : venv de l'accès distant (pypsrp, transport WinRM) s'il existe, sinon python3 du système (SSH, vérifications).
+set -euo pipefail
+PY=/usr/bin/python3
+[[ -x /opt/si-acces/venv/bin/python ]] && PY=/opt/si-acces/venv/bin/python
+exec "$PY" -I /usr/local/lib/si-ia/si_acces.py ps "$@"

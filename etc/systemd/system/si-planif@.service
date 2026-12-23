@@ -1,0 +1,24 @@
+# 09/12/2026 (demande de l’administrateur)  Unite modele : une instance par tache (si-planif@<nom>.service).
+[Unit]
+Description=SI-IA planif : tache %i (essaim local, lecture et synthese seules)
+ConditionPathExists=/etc/si-ia/planif/taches.d/%i.json
+After=si-team-api.service
+
+[Service]
+Type=oneshot
+User=utilisateur
+Group=si-ia
+Slice=si-fond.slice
+Nice=15
+IOSchedulingClass=idle
+ExecStart=/usr/local/bin/si-planif lancer %i
+# Les attentes (pointe, GPU, verrou) peuvent durer des heures : delai large, jamais de redemarrage automatique.
+TimeoutStartSec=8h
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/si-kb/99_ADMIN/planif
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

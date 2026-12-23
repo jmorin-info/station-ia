@@ -1,0 +1,14 @@
+# 10/12/2026 (demande de l’administrateur) - pose par installer-superviseur.sh (lot D).
+[Unit]
+Description=SI-IA superviseur : collecte de l'etat toutes les 30 secondes
+
+[Timer]
+# Court au demarrage puis cadence 30 s. AccuracySec faible sinon systemd regroupe les reveils (defaut 1 min).
+OnBootSec=30s
+OnUnitActiveSec=30s
+AccuracySec=2s
+Persistent=false
+Unit=si-superviseur-collecte.service
+
+[Install]
+WantedBy=timers.target

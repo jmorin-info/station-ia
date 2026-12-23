@@ -1,0 +1,56 @@
+# SearXNG de la station SI-IA (étape 63) : usage LOCAL uniquement (publié en 127.0.0.1:SEARXNG_PORT).
+# Installé en /etc/si-ia/searxng/settings.yml s'il est absent, jamais écrasé ensuite (comparer avec diff).
+# Clé de session : variable SEARXNG_SECRET (/etc/si-ia/searxng.env, root 600, générée) : jamais dans ce fichier.
+# Interrogé par si-web (POST : la requête n'apparaît dans aucune URL) et par la passerelle d'assainissement
+# 127.0.0.1:WEB_PASSERELLE_PORT (Open WebUI) ; aucune journalisation des requêtes (pilote de journaux « none »).
+use_default_settings:
+  engines:
+    # Moteurs retenus (noms à vérifier sur la version d'image figée : « docker compose … logs » au 1er démarrage
+    # en passant temporairement le pilote de journaux à json-file). Domaines à autoriser : sources-veille.yaml.
+    keep_only:
+      - duckduckgo
+      - brave
+      - mojeek
+      - startpage
+      - bing
+      - wikipedia
+      - github
+      - stackoverflow
+
+general:
+  instance_name: "SI-IA recherche"
+  debug: false
+  enable_metrics: false
+  privacypolicy_url: false
+  donation_url: false
+  contact_url: false
+
+search:
+  safe_search: 0
+  autocomplete: ""
+  default_lang: "all"
+  formats:
+    - html
+    - json
+  ban_time_on_fail: 30
+  max_ban_time_on_fail: 600
+
+server:
+  port: 8080
+  bind_address: "0.0.0.0"        # dans le conteneur ; publié sur 127.0.0.1 seulement (compose)
+  limiter: false                 # instance privée, locale
+  public_instance: false
+  image_proxy: false
+  method: "POST"
+
+ui:
+  query_in_title: false
+
+outgoing:
+  request_timeout: 5.0
+  max_request_timeout: 12.0
+  pool_connections: 20
+  pool_maxsize: 10
+  enable_http2: true
+  useragent_suffix: ""
+#SI-IA-PROXY#

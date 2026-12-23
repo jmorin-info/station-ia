@@ -1,0 +1,131 @@
+# Supervision locale de la station (étape 86), projet Compose séparé « si-ia-supervision ».
+# Prometheus (127.0.0.1:9090) + Alertmanager (127.0.0.1:9093, sans grappe ni SMTP : webhook vers le récepteur natif
+# si-alertes 127.0.0.1:9099) + Grafana (127.0.0.1:3002, authentification obligatoire). node_exporter est natif
+# (paquet apt, 127.0.0.1:9100) ; les métriques propres à la station (GPU, SMART, timers, bench…) viennent du
+# collecteur textfile ops/si-metriques.sh. Aucune collecte du SI, aucune télémétrie, rien d'exposé sur le réseau.
+# Variables : /etc/si-ia/si-ia.env (lien .env du dossier compose) ; valeurs par défaut ci-dessous.
+# Ports réservés ailleurs (à NE PAS utiliser) : 3000 Open WebUI, 3001 Gitea (futur), 4000 LiteLLM, 6333 Qdrant,
+# 8090/8091 interface et cellule, 8093 rerank, 8095 SearXNG, 8096 passerelle web, 8097 mcpo, 11434 Ollama.
+# ntfy (notifications iPhone) : profil « ntfy », NON démarré par défaut (docs/supervision.md §5).
+name: si-ia-supervision
+services:
+  prometheus:
+    image: ${SUP_PROMETHEUS_IMAGE:-prom/prometheus:v3.5.0}     # à figer en @sha256 après la 1re installation
+    restart: unless-stopped
+    network_mode: host                       # joint node_exporter / Qdrant sur 127.0.0.1 ; n'écoute que sur 127.0.0.1
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cgroup_parent: si-fond.slice             # basse priorité (tranche créée par l'étape 85 ; sinon créée à la volée)
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${SUP_RETENTION:-90d}
+      - --storage.tsdb.retention.size=${SUP_RETENTION_TAILLE:-4GB}
+      - --web.listen-address=127.0.0.1:${SUP_PROMETHEUS_PORT:-9090}
+    volumes:
+      - /etc/si-ia/supervision/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - /etc/si-ia/supervision/regles:/etc/prometheus/regles:ro     # règles d'alerte (dossier : rechargement par SIGHUP)
+      - /var/lib/si-ia-supervision/prometheus:/prometheus
+    deploy:
+      resources:
+        limits: { memory: 1g, cpus: "1.0" }
+
+  alertmanager:
+    image: ${SUP_ALERTMANAGER_IMAGE:-prom/alertmanager:v0.28.1}     # à figer en @sha256 après la 1re installation
+    restart: unless-stopped
+    network_mode: host                       # joint le récepteur natif si-alertes sur 127.0.0.1
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cgroup_parent: si-fond.slice
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --web.listen-address=127.0.0.1:${SUP_ALERTMANAGER_PORT:-9093}
+      - --cluster.listen-address=                # pas de grappe : aucun port 9094 ouvert
+      - --data.retention=120h
+    volumes:
+      - /etc/si-ia/supervision/alertmanager:/etc/alertmanager:ro    # alertmanager.yml + jeton (root:65534 640)
+      - /var/lib/si-ia-supervision/alertmanager:/alertmanager
+    deploy:
+      resources:
+        limits: { memory: 128m, cpus: "0.5" }
+
+  # Notifications iPhone auto-hébergées (optionnel) : docker compose -f docker-compose.supervision.yml --profile ntfy up -d
+  # Écoute 127.0.0.1 seulement ; publication vers l'iPhone par Tailscale (tailscale serve), voir docs/supervision.md §5.
+  ntfy:
+    profiles: [ntfy]
+    image: ${SUP_NTFY_IMAGE:-binwiederhier/ntfy:v2.11.0}
+    restart: unless-stopped
+    network_mode: host
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cgroup_parent: si-fond.slice
+    command: [serve]
+    environment:
+      NTFY_LISTEN_HTTP: 127.0.0.1:${SUP_NTFY_PORT:-8098}
+      NTFY_BASE_URL: ${SUP_NTFY_URL_PUBLIQUE:-http://127.0.0.1:8098}
+      NTFY_CACHE_FILE: /var/lib/ntfy/cache.db
+      NTFY_AUTH_FILE: /var/lib/ntfy/auth.db
+      NTFY_AUTH_DEFAULT_ACCESS: deny-all
+      NTFY_BEHIND_PROXY: "true"
+      NTFY_ENABLE_SIGNUP: "false"
+      NTFY_UPSTREAM_BASE_URL: ${SUP_NTFY_UPSTREAM:-https://ntfy.sh}   # iOS : réveil APNs par ntfy.sh (identifiant seul, pas le contenu)
+    volumes:
+      - /var/lib/si-ia-supervision/ntfy:/var/lib/ntfy
+    deploy:
+      resources:
+        limits: { memory: 128m, cpus: "0.5" }
+
+  grafana:
+    image: ${SUP_GRAFANA_IMAGE:-grafana/grafana-oss:11.6.0}     # à figer en @sha256 après la 1re installation
+    restart: unless-stopped
+    network_mode: host
+    user: "472:0"
+    read_only: true
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cgroup_parent: si-fond.slice
+    depends_on: [prometheus]
+    env_file: [/etc/si-ia/supervision/grafana.env]   # root:root 600 : mot de passe admin initial (généré, jamais affiché)
+    environment:
+      GF_SERVER_HTTP_ADDR: 127.0.0.1
+      GF_SERVER_HTTP_PORT: ${SUP_GRAFANA_PORT:-3002}
+      GF_SERVER_DOMAIN: ${SUP_GRAFANA_DOMAIN:-localhost}
+      # publication HTTPS par tailscale serve (docs/interfaces.md §4) : https://<station>.<tailnet>.ts.net:8444/
+      GF_SERVER_ROOT_URL: ${SUP_GRAFANA_ROOT_URL:-%(protocol)s://%(domain)s:%(http_port)s/}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_USERS_ALLOW_ORG_CREATE: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_SECURITY_COOKIE_SAMESITE: strict
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_SNAPSHOTS_EXTERNAL_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_ANALYTICS_FEEDBACK_LINKS_ENABLED: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_PLUGINS_PUBLIC_KEY_RETRIEVAL_DISABLED: "true"
+      GF_LOG_MODE: console
+      GF_PATHS_PROVISIONING: /etc/grafana/provisioning
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/tableaux/si-ia-station.json
+    volumes:
+      - /var/lib/si-ia-supervision/grafana:/var/lib/grafana
+      - /etc/si-ia/supervision/grafana/provisioning:/etc/grafana/provisioning:ro
+      - /etc/si-ia/supervision/grafana/tableaux:/var/lib/grafana/tableaux:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:${SUP_GRAFANA_PORT:-3002}/api/health"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    deploy:
+      resources:
+        limits: { memory: 512m, cpus: "1.0" }

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# si-mcp-projet — lanceur MCP (09/12/2026, demande de l’administrateur). Installé dans /usr/local/bin/si-mcp-projet.
+# Instance « claude » par défaut (liste de noms seulement) ; mcpo / Codex local passent SI_MCP_CLIENT=local.
+# Utilise le venv existant en LECTURE SEULE (module mcp) ; le code vit dans /usr/local/lib/si-projet (rien dans /opt/si-ia).
+export SI_MCP_CLIENT="${SI_MCP_CLIENT:-claude}"
+exec "/opt/si-ia/venv/bin/python" "/usr/local/lib/si-projet/si_mcp_projet.py" "$@"

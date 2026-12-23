@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% block entete %}{% endblock %}
+<title>{% block titre %}Gestion SI-IA{% endblock %} — station IA EXEMPLE</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <strong>Station IA EXEMPLE — gestion</strong>
+  {% if s %}
+  <nav>
+    <a href="/">Tableau de bord</a>
+    <a href="/decisions">Décisions</a>
+    <a href="/propositions">Propositions</a>
+    <a href="/rapports">Rapports</a>
+    <a href="/modeles">Modèles</a>
+    <a href="/depot">Dépôt</a>
+    <a href="/cellule">Cellule SI</a>
+    <a href="/agent">Agent</a>
+    {% if s.role == 'admin' %}<a href="/identifiants">Identifiants API</a>{% endif %}
+  </nav>
+  <form method="post" action="/logout" class="deco">
+    <input type="hidden" name="csrf_jeton" value="{{ s.csrf }}">
+    <span>{{ s.u }} ({{ s.role }})</span> <button type="submit">Déconnexion</button>
+  </form>
+  {% endif %}
+</header>
+<main>
+{% block contenu %}{% endblock %}
+</main>
+<footer>Les actions d'administration sont authentifiées, journalisées et limitées aux fonctions disponibles. Page générée le {{ maintenant }}.</footer>
+</body>
+</html>

@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+export SI_MCP_CLIENT="${SI_MCP_CLIENT:-claude}"
+exec "/opt/si-ia/venv/bin/python" "/opt/si-ia/kb/si_mcp_agent.py" "$@"

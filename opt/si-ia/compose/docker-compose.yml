@@ -1,0 +1,52 @@
+# Services de la station IA (lancés par l'étape 50). Variables lues dans /etc/si-ia/si-ia.env.
+name: si-ia
+services:
+  qdrant:
+    image: ${QDRANT_IMAGE}
+    restart: unless-stopped
+    ports: ["127.0.0.1:6333:6333"]          # API REST locale uniquement
+    volumes: ["${SI_ROOT}/60_INDEX/qdrant:/qdrant/storage"]
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+    # Durcissement (docs/conteneurs.md §Durcissement) : aucune capacité ; root du conteneur, propriétaire du stockage
+    # (fichiers root:si-ia), n'a besoin ni de DAC_OVERRIDE ni de CHOWN. Si « Permission denied » au démarrage :
+    # voir le test de déploiement documenté (ajouter une capacité à la fois, jamais toutes).
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    deploy:
+      resources:
+        limits: { memory: 8g, cpus: "8", pids: 1024 }   # index ≪ 8 Go ; ~110 fils au repos (1 par cœur + E/S)
+
+  open-webui:
+    image: ${OPENWEBUI_IMAGE}
+    restart: unless-stopped
+    network_mode: host                        # joint Ollama sur 127.0.0.1:11434 sans l'exposer
+    volumes: ["${OPENWEBUI_DATA}:/app/backend/data", "/etc/si-ia/openwebui/webui_secret_key:/app/backend/.webui_secret_key:ro"]   # comptes et conversations : hors 60_INDEX (reconstructible, non sauvegardé)
+    environment:
+      HOST: ${OPENWEBUI_BIND}
+      PORT: ${OPENWEBUI_PORT}
+      CORS_ALLOW_ORIGIN: "https://station.exemple.ts.net;http://localhost:3000;http://127.0.0.1:3000;http://203.0.113.157:3000;http://203.0.113.161:3000"
+      OLLAMA_BASE_URL: http://127.0.0.1:11434
+      WEBUI_AUTH: "true"                      # le 1er compte créé devient administrateur
+      ENABLE_SIGNUP: "false"                  # désactiver l'inscription après création de ton compte (voir README)
+      ANONYMIZED_TELEMETRY: "false"
+      DO_NOT_TRACK: "true"
+      SCARF_NO_ANALYTICS: "true"
+      ENABLE_OPENAI_API: "false"
+      DEFAULT_MODELS: ${ASSISTANT_NAME}
+      # Recherche web (étape 63) : toujours via la passerelle d'assainissement 127.0.0.1:8096, jamais SearXNG en direct.
+      # Sans l'étape 63, la recherche renvoie simplement une erreur dans le chat. Anciennes versions : préfixe RAG_.
+      ENABLE_WEB_SEARCH: "true"
+      WEB_SEARCH_ENGINE: searxng
+      SEARXNG_QUERY_URL: http://127.0.0.1:${WEB_PASSERELLE_PORT:-8096}/search?q=<query>
+      WEB_SEARCH_RESULT_COUNT: "5"
+      BYPASS_WEB_SEARCH_WEB_LOADER: "true"
+      ENABLE_RAG_LOCAL_WEB_FETCH: "false"
+    # Durcissement (docs/conteneurs.md §Durcissement) : aucune capacité (port 3000 > 1024 : pas de NET_BIND_SERVICE ;
+    # données root:si-ia écrites par leur propriétaire). Valable tant que WEB_LOADER_ENGINE n'est pas « playwright »
+    # (installation de paquets au démarrage) et sans fonctions/outils exigeant d'autres droits.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    deploy:
+      resources:
+        limits: { memory: 4g, cpus: "4", pids: 512 }    # ~110 fils au repos ; pip install des fonctions compris

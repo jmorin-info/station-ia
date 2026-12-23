@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block titre %}{{ d.id }}{% endblock %}
+{% block contenu %}
+<h1>Demande {{ d.id }}</h1>
+{% if message %}<p class="{{ 'ko' if message.startswith('refus') else '' }}"><strong>{{ message }}</strong></p>{% endif %}
+<p>Statut <strong>{{ d.statut }}</strong> — criticité <strong>{{ d.criticite }}</strong> — TOTP <strong>oui (page)</strong>
+  — validations {{ d.validations|length }} / {{ d.validations_requises }} — expire {{ d.expire }} — origine {{ d.client }} / {{ d.origine }}</p>
+<section class="carte">
+  <h2>Ce qui sera exécuté</h2>
+  <ol>{% for e in d.etapes %}<li><code>{{ e.cible }}</code> ({{ e.nature }}, {{ e.criticite or '-' }}) : <pre class="doc">{{ e.commande }}</pre></li>{% endfor %}</ol>
+  {% if d.controle %}<p>Contrôle après : <code>{{ d.controle.cible }} : {{ d.controle.commande }}</code> attendu <code>{{ d.controle.attendu or 'code 0' }}</code></p>{% endif %}
+  {% for e in d.retour_arriere %}<p>Retour arrière automatique si échec : <code>{{ e.cible }} : {{ e.commande }}</code></p>{% endfor %}
+  <p>Motif (rédigé par l'IA, à relire) : {{ d.motif }}</p>
+  <h3>Aperçu (simulation, rien n'a été modifié)</h3>
+  {% for a in d.apercu or [] %}<pre class="doc">{{ a }}</pre>{% endfor %}
+  <p class="note">Empreinte : <code>{{ d.empreinte }}</code></p>
+</section>
+{% for v in d.validations %}<p>Validation : {{ v.validateur }} ({{ v.canal }}, {{ v.date }})</p>{% endfor %}
+{% if d.statut == 'en_attente' and s.role == 'admin' %}
+<section class="carte">
+  <h2>Décision</h2>
+  <form method="post" action="/agent/valider">
+    <input type="hidden" name="csrf_jeton" value="{{ s.csrf }}">
+    <input type="hidden" name="id" value="{{ d.id }}">
+    <input type="hidden" name="empreinte" value="{{ d.empreinte }}">
+    <label><input type="radio" name="decision" value="valider" required> Valider (exécuter exactement ceci)</label>
+    <label><input type="radio" name="decision" value="refuser"> Refuser</label>
+    <label>Code TOTP <input name="totp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"></label>
+    <label>Commentaire <input name="commentaire" maxlength="300"></label>
+    <button type="submit">Envoyer</button>
+  </form>
+</section>
+{% endif %}
+{% if resultat %}<section class="carte"><h2>Résultat</h2><pre class="doc">{{ resultat }}</pre></section>{% endif %}
+<p><a href="/agent">Retour</a></p>
+{% endblock %}

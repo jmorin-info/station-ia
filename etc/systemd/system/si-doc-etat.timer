@@ -1,0 +1,8 @@
+[Unit]
+Description=SI-IA état du SI quotidien
+[Timer]
+OnCalendar=*-*-* 06:30:00
+RandomizedDelaySec=5min
+Persistent=true
+[Install]
+WantedBy=timers.target

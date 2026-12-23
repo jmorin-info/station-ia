@@ -1,0 +1,18 @@
+[Unit]
+Description=SI-IA import des collectes déposées (depot/collectes)
+After=local-fs.target
+[Service]
+Type=oneshot
+User=utilisateur
+Group=si-ia
+UMask=0002
+ExecStart=/usr/local/bin/si-import collecte --depot
+Nice=15
+IOSchedulingClass=idle
+CPUWeight=20
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/si-kb
+InaccessiblePaths=-/srv/si-secrets
+ProtectHome=read-only
+PrivateTmp=yes

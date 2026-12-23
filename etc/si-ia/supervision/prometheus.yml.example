@@ -1,0 +1,29 @@
+global:
+  scrape_interval: 30s
+  scrape_timeout: 10s
+  evaluation_interval: 30s
+rule_files:
+- /etc/prometheus/regles/*.yml
+alerting:
+  alertmanagers:
+  - static_configs:
+    - targets:
+      - 127.0.0.1:9093
+scrape_configs:
+- job_name: station
+  static_configs:
+  - targets:
+    - 127.0.0.1:9100
+- job_name: qdrant
+  metrics_path: /metrics
+  static_configs:
+  - targets:
+    - 127.0.0.1:6333
+- job_name: prometheus
+  static_configs:
+  - targets:
+    - 127.0.0.1:9090
+- job_name: alertmanager
+  static_configs:
+  - targets:
+    - 127.0.0.1:9093

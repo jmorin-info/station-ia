@@ -1,0 +1,14 @@
+# Registre des modèles de l'agent local — destination : /etc/si-ia/agent-models.conf (root:root 0644)
+# Lu par /usr/local/bin/ia (options, aide, liste blanche) et /usr/local/sbin/si-agent-local-root (liste blanche, ctx, effort).
+# Format : alias|modele_ollama|ctx|effort|description   (effort = - si le modèle n'est pas un modèle de raisonnement)
+# Ajouter une ligne suffit à rendre le modèle disponible : ia 1 <alias>. Lignes vides et commentaires (#) ignorés.
+# ctx = fenêtre Codex (model_context_window) ; elle NE pilote PAS la VRAM (c'est le num_ctx du Modelfile qui la fixe).
+# Valeurs = contexte réellement servi par Ollama, mesuré le 10/12/2026 (tous tiennent en VRAM 16 Go, KV cache q8).
+assistant|si-assistant-open|131072|high|Généraliste gpt-oss (ia 1 open / assistant)
+assistant-si|si-assistant|98304|high|Spécialisé SI EXEMPLE
+agent|si-agent|163840|high|Taillé agent/outils — DÉFAUT de ia 1 (13,3 Go à 163840)
+reflexion|si-reflexion-open|98304|high|Raisonnement approfondi (14,5 Go, ~100 tok/s)
+coder|qwen3-coder:30b|98304|-|Code (qwen3-coder 30B, 14,2 Go)
+reflexion-moe|qwen3:30b-a3b|98304|high|Raisonnement MoE rapide (15,3 Go, ~3 Go actifs)
+recherche|si-reflexion-open|98304|high|Recherche/analyse sourcée (si-rag + mémoire)
+

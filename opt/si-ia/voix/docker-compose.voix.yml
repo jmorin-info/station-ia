@@ -1,0 +1,35 @@
+# - 09/12/2026 (demande de l’administrateur) - Passerelle VOIX locale (STT faster-whisper + TTS Piper) pour OpenWebUI.
+# Projet Compose separe "si-ia-voix" : additif, ne touche ni open-webui, ni Ollama, ni les autres projets.
+# Un seul conteneur (Speaches, API compatible OpenAI /v1/audio/transcriptions + /v1/audio/speech),
+# moteurs faster-whisper (CPU, int8) et Piper (CPU). Aucune utilisation du GPU : VRAM = 0.
+# Variables : /etc/si-ia/voix.env (cree par installer-voix.sh, aucun secret).
+name: si-ia-voix
+services:
+  voix:
+    container_name: si-voix-speaches
+    image: ${VOIX_IMAGE}
+    restart: unless-stopped
+    user: "1000:1000"
+    ports: ["127.0.0.1:${VOIX_PORT:-8181}:8000"]          # local uniquement, jamais expose au reseau
+    volumes: ["${VOIX_DATA:-/srv/si-app/voix}/hf:/home/ubuntu/.cache/huggingface"]   # modeles (conserves au retour arriere)
+    environment:
+      HF_HUB_OFFLINE: "1"              # aucune requete sortante : modeles pre-telecharges par l'installateur
+      ENABLE_UI: "false"
+      LOG_LEVEL: info
+      WHISPER__COMPUTE_TYPE: int8
+      WHISPER__INFERENCE_DEVICE: cpu
+      WHISPER__TTL: "300"              # decharge le modele STT apres 5 min d'inactivite (libere la RAM)
+      WHISPER__CPU_THREADS: "4"
+      CT2_USE_EXPERIMENTAL_PACKED_GEMM: "0"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    deploy:
+      resources:
+        limits: { memory: 4g, cpus: "4", pids: 256 }
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/health')\" || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }

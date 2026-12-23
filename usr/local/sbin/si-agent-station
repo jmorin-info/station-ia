@@ -1,0 +1,678 @@
+#!/usr/bin/python3 -I
+"""si-agent-station : actions de si-agent sur la STATION elle-même (docs/agent.md §5).
+
+Copie root en /usr/local/sbin/si-agent-station, lancée par le compte si-agent via sudo (règle sudoers unique,
+/etc/sudoers.d/si-agent). Pas de shell : un CATALOGUE FERMÉ d'actions, chacune avec ses paramètres typés et vérifiés
+ici (indépendamment de si-agent : si le compte si-agent était détourné, il ne pourrait toujours que ce catalogue).
+
+    si-agent-station catalogue                       JSON du catalogue (nature, criticité, paramètres)
+    si-agent-station verifier <action> [arg…]        contrôle seulement (JSON)
+    si-agent-station simuler  <action> [arg…]        aperçu : commande qui serait lancée + état actuel (aucune modification)
+    si-agent-station executer <action> [arg…]        exécution (écriture refusée si kill switch)
+
+La VALIDATION humaine des écritures est faite par si-agent (chat, interface, TOTP) ; ici : catalogue, paramètres,
+garde-fous de /etc/si-ia/agent/politique.yaml (section station_regles), kill switch, trace syslog (auth, si-agent-station).
+Codes : 0 exécuté, 1 erreur de la commande, 2 refus, 3 configuration.
+"""
+import datetime as dt
+import json
+import os
+import pathlib
+import re
+import shlex
+import subprocess
+import sys
+import time
+
+ICI = pathlib.Path(__file__).resolve().parent
+INSTALLE = str(ICI).startswith(("/usr/local/sbin", "/usr/local/lib/si-ia"))
+_TEST = (not INSTALLE) and os.environ.get("SI_AGENT_STATION_TEST") == "1"
+POLITIQUE = pathlib.Path(os.environ["SI_AGENT_POLITIQUE"]) if _TEST and os.environ.get("SI_AGENT_POLITIQUE") \
+    else pathlib.Path("/etc/si-ia/agent/politique.yaml")
+ARRETS = [pathlib.Path(x) for x in os.environ.get("SI_AGENT_ARRETS", "").split(":") if x] if _TEST \
+    else [pathlib.Path("/etc/si-ia/agent/ARRET"), pathlib.Path("/var/lib/si-agent/ARRET")]
+ENV_FILE = pathlib.Path(os.environ["SI_AGENT_ENV"]) if _TEST and os.environ.get("SI_AGENT_ENV") \
+    else pathlib.Path("/etc/si-ia/si-ia.env")
+MAX_SORTIE = 200_000
+DELAI = 180
+
+
+class Refus(Exception):
+    pass
+
+
+def lire_env():
+    d = {}
+    try:
+        for ligne in ENV_FILE.read_text(encoding="utf-8").splitlines():
+            m = re.match(r"^\s*([A-Z][A-Z0-9_]*)=(.*)$", ligne)
+            if m:
+                d[m.group(1)] = re.sub(r"\s+#.*$", "", m.group(2)).strip().strip("'\"")
+    except OSError:
+        pass
+    return d
+
+
+ENVD = lire_env()
+SI_ROOT = ENVD.get("SI_ROOT") or "/srv/si-kb"
+SI_APP = ENVD.get("SI_APP") or "/opt/si-ia"
+SI_USER = ENVD.get("SI_USER") or ""
+
+
+def regles():
+    try:
+        import yaml  # noqa: PLC0415 – python3-yaml (étape 81)
+        d = yaml.safe_load(POLITIQUE.read_text(encoding="utf-8")) or {}
+    except Exception as e:  # noqa: BLE001
+        raise Refus(f"politique {POLITIQUE} illisible ({type(e).__name__}) : refus par prudence") from None
+    if not d.get("actif", False) or not d.get("station", False):
+        raise Refus("actions station désactivées (politique : actif / station)")
+    r = d.get("station_regles") or {}
+    for k in ("unites", "unites_interdites", "conteneurs", "conteneurs_interdits"):
+        if not r.get(k):
+            raise Refus(f"politique : station_regles.{k} absent — refus par prudence")
+    return r
+
+
+# ------------------------------------------------------------------------------------------------ types de paramètres
+def p_unite(v, r):
+    if "." not in v:
+        v += ".service"
+    if not re.fullmatch(r["unites"], v) or re.search(r["unites_interdites"], v):
+        raise Refus(f"unité « {v} » hors liste (si-*.service|timer, hors si-agent / si-runner / si-coffre)")
+    return v
+
+
+def p_conteneur(v, r):
+    if not re.fullmatch(r["conteneurs"], v) or re.search(r["conteneurs_interdits"], v, re.I):
+        raise Refus(f"conteneur « {v} » hors liste (si-ia-*, hors coffre)")
+    return v
+
+
+def p_lignes(v, r):
+    if not re.fullmatch(r"\d{1,4}", v) or not 1 <= int(v) <= 2000:
+        raise Refus("lignes : entier 1..2000")
+    return v
+
+
+def p_etape(v, r):
+    if not re.fullmatch(r"\d{2}", v):
+        raise Refus("étape : deux chiffres (ex. 79)")
+    return v
+
+
+def paquet(r):
+    return pathlib.Path(str(r.get("paquet") or ENVD.get("SI_PKG") or "/nonexistent"))
+
+
+def p_etape_relancable(v, r):
+    v = p_etape(v, r)
+    if v not in [str(x) for x in (r.get("etapes_relancables") or [])]:
+        raise Refus(f"étape {v} non relançable (station_regles.etapes_relancables, décision de l’administrateur)")
+    # lancé en root : le paquet doit appartenir à root et n'être modifiable par personne d'autre (sinon un compte
+    # utilisateur — ou un agent qui l'utilise — pourrait changer le script entre la validation et l'exécution)
+    base = paquet(r)
+    etape = next(iter(sorted(base.glob(f"steps/{v}-*.sh"))), None)
+    for f in [base, base / "steps", base / "install.sh", base / "steps" / "lib.sh", etape]:
+        if _TEST:
+            break
+        try:
+            st = f.stat() if f else None
+        except OSError:
+            st = None
+        if st is None or st.st_uid != 0 or st.st_mode & 0o022:
+            raise Refus(f"{f} : le paquet doit appartenir à root et n'être modifiable que par lui (station_regles.paquet)")
+    return v
+
+
+def p_file(v, r):
+    if v not in (r.get("files") or {}):
+        raise Refus(f"file « {v} » inconnue (station_regles.files)")
+    return v
+
+
+def p_hote(v, r):
+    """IP des réseaux de la station / du VPN, ou nom DNS simple (diagnostic réseau ; aucun shell)."""
+    import ipaddress
+    v = v.strip()
+    try:
+        ip = ipaddress.ip_address(v)
+        reseaux = [ipaddress.ip_network(n) for n in (r.get("reseaux_diagnostic") or
+                   ["192.0.2.0/24", "198.18.0.0/16", "198.19.0.0/16", "203.0.113.0/24", "127.0.0.0/8"])]
+        if not any(ip in n for n in reseaux):
+            raise Refus(f"{v} : hors des réseaux autorisés (station_regles.reseaux_diagnostic)")
+        return v
+    except ValueError:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}", v):
+            raise Refus("hôte : adresse IP ou nom DNS attendu")
+        return v
+
+
+def p_port(v, r):
+    if not re.fullmatch(r"\d{1,5}", v) or not 0 < int(v) < 65536:
+        raise Refus("port : 1 à 65535")
+    return v
+
+
+def p_texte(v, r):
+    v = re.sub(r"[\x00-\x1f]", " ", v)[:400]
+    return v
+
+
+def p_programme_filtre(v, r):
+    if not re.fullmatch(r"[A-Za-z0-9_.+-]{1,80}", v):
+        raise Refus("filtre de programme invalide")
+    return v
+
+
+
+# Les tâches administratives génériques restent des écritures de criticité haute.
+# Le terminal existant est réutilisé avec ses droits hôte, sans exposer Docker à Open WebUI.
+def p_tache_spec(v, r):
+    import base64
+    try:
+        d = json.loads(base64.b64decode(v, validate=True))
+        if len(v) > 110000 or not isinstance(d, dict):
+            raise ValueError()
+        if d.get("langage") not in ("bash", "python", "powershell", "argv"):
+            raise ValueError()
+    except Exception:
+        raise Refus("spécification JSON/base64 invalide") from None
+    return v
+
+
+def p_tache_id(v, r):
+    if not re.fullmatch(r"job-[0-9a-f]{24}", v):
+        raise Refus("identifiant de tâche invalide")
+    return v
+
+
+def tache_action(action, v, reel):
+    import base64
+    base = ["/usr/bin/docker", "exec", "si-ia-terminal-terminal-1", "chroot", "/host",
+            "/usr/bin/python3", "-I", "/usr/local/lib/si-ia/execution/taches.py"]
+    if action == "documentation-importer":
+        run = subprocess.run(base + ["importer-documentation", v["chemin"]], capture_output=True, text=True, timeout=150)
+        return run.stdout + run.stderr, run.returncode
+    if action == "tache-espace":
+        run = subprocess.run(base + ["espace", v["utilisateur"]], capture_output=True, text=True, timeout=20)
+        return run.stdout + run.stderr, run.returncode
+    if action in ("tache-lancer", "tache-travail"):
+        spec = v["specification"]
+        if action == "tache-travail":
+            d = json.loads(base64.b64decode(spec, validate=True))
+            d['mode'] = 'travail'
+            spec = base64.b64encode(json.dumps(d).encode()).decode()
+        d = json.loads(base64.b64decode(spec, validate=True))
+        if not reel:
+            # Aperçu lisible : jamais un blob base64 à approuver à l'aveugle.
+            return json.dumps({"simulation": True, "langage": d.get("langage"), "cwd": d.get("cwd"),
+                               "code": d.get("code"), "argv": d.get("argv"), "env": d.get("env", {}),
+                               "delai_s": d.get("delai_s"), "acces": "root hôte via terminal privilégié"},
+                              ensure_ascii=False, indent=2), 0
+        check = subprocess.run(base + ["valider", spec], capture_output=True, text=True, timeout=20)
+        if check.returncode:
+            return check.stdout + check.stderr, check.returncode
+        prep = subprocess.run(base + ["preparer", spec], capture_output=True, text=True, timeout=20)
+        if prep.returncode:
+            return prep.stdout + prep.stderr, prep.returncode
+        job = json.loads(prep.stdout)
+        worker = base.copy()
+        worker.insert(2, "-d")
+        run = subprocess.run(worker + ["worker", job["id"]], capture_output=True, text=True, timeout=20)
+        if run.returncode:
+            return run.stdout + run.stderr, run.returncode
+        return json.dumps({**job, "statut": "lancee", "suivi": "tache-etat " + job["id"]}), 0
+    if action == "tache-arreter" and not reel:
+        return json.dumps({"simulation": True, "arret": v["identifiant"]}), 0
+    cmd = {"tache-etat": "etat", "tache-arreter": "arreter", "programmes": "programmes"}[action]
+    arg = v.get("filtre") if action == "programmes" else v.get("identifiant")
+    run = subprocess.run(base + [cmd] + ([arg] if arg else []),
+                         capture_output=True, text=True, timeout=20)
+    return run.stdout + run.stderr, run.returncode
+
+
+
+def p_moteur_spec(v, r):
+    import base64
+    try:
+        if len(v) > 110000 or not isinstance(json.loads(base64.b64decode(v, validate=True)), dict):
+            raise ValueError()
+    except Exception:
+        raise Refus("spécification de moteur invalide ou trop volumineuse") from None
+    return v
+
+
+def p_moteur_id(v, r):
+    if not re.fullmatch(r"(?:doc|plan)-[0-9a-f]{24}", v):
+        raise Refus("identifiant de document ou de plan invalide")
+    return v
+
+
+def moteur_action(action, v, reel):
+    kind, operation = action.split('-', 1)
+    administration = kind == 'planadmin'
+    if administration: kind='plan'
+    module = {'document': 'documents.py', 'plan': 'orchestration.py'}[kind]
+    base = ['/usr/bin/docker', 'exec', 'si-ia-terminal-terminal-1', 'chroot', '/host',
+            '/usr/bin/nsenter', '--target', '1', '--net', '--uts', '--ipc', '--',
+            '/usr/bin/python3', '-I', '/usr/local/lib/si-ia/execution/' + module]
+    cli = {'creer': 'preparer', 'etat': 'etat', 'arreter': 'arreter', 'reprendre': 'reprendre',
+           'liste': 'liste', 'catalogue': 'catalogue'}[operation]
+    if administration and operation in ('creer','reprendre'):
+        cli = 'preparer-admin' if operation == 'creer' else 'reprendre-admin'
+    value = v.get('specification') or v.get('identifiant') or v.get('utilisateur')
+    args = [cli] + ([value] if value else [])
+    if not reel and operation in ('creer', 'reprendre', 'arreter'):
+        if administration:
+            if operation == 'creer':
+                import base64
+                return json.dumps({'simulation':True,'root':True,'plan':json.loads(base64.b64decode(value))},ensure_ascii=False,indent=2),0
+            detail=subprocess.run(base+['apercu',value],capture_output=True,text=True,timeout=20)
+            return detail.stdout+detail.stderr,detail.returncode
+        return json.dumps({'simulation': True, 'moteur': kind, 'operation': operation}), 0
+    run = subprocess.run(base + args, capture_output=True, text=True, timeout=60)
+    if run.returncode:
+        return run.stdout + run.stderr, run.returncode
+    result = json.loads(run.stdout)
+    if operation in ('creer', 'reprendre') and result.get('statut') in ('prepare', 'preparee') and result.get('worker_necessaire', True):
+        command = base.copy()
+        command.insert(2, '-d')
+        started = subprocess.run(command + ['worker', result['id']], capture_output=True, text=True, timeout=20)
+        if started.returncode:
+            return started.stdout + started.stderr, started.returncode
+        result['worker_lance'] = True
+        result['statut'] = 'en_cours'
+    return json.dumps(result, ensure_ascii=False), 0
+
+
+def p_fortigate_id(v, r):
+    if not re.fullmatch(r'fg-[0-9a-f]{24}', v):
+        raise Refus('identifiant de plan FortiGate invalide')
+    return v
+
+
+def p_fortigate_sha(v, r):
+    if not re.fullmatch(r'[0-9a-f]{64}', v):
+        raise Refus('empreinte SHA256 complète requise')
+    return v
+
+
+TYPES = {"fortigate_id": p_fortigate_id, "fortigate_sha": p_fortigate_sha,
+         "unite": p_unite, "conteneur": p_conteneur, "lignes": p_lignes, "etape": p_etape,
+         "etape_relancable": p_etape_relancable, "file": p_file, "texte": p_texte,
+         "hote": p_hote, "port": p_port, "programme_filtre": p_programme_filtre,
+         "tache_spec": p_tache_spec, "tache_id": p_tache_id, "moteur_spec": p_moteur_spec, "moteur_id": p_moteur_id}
+
+# ------------------------------------------------------------------------------------------------ catalogue
+# nature : lecture | ecriture | notification ; criticite : faible | moyenne | haute (écritures)
+CATALOGUE = {
+    "winrm-diagnostic": {"nature":"lecture", "params":[("cible","texte")], "desc":"Diagnostic PowerShell fixe en lecture avec credential AD du coffre, Kerberos chiffré"},
+    "winrm-executer": {"nature":"ecriture", "criticite":"critique", "params":[("specification","moteur_spec")], "desc":"Script PowerShell distant avec compte administrateur du coffre ; validation critique du script exact"},
+    "fortigate-diagnostic": {"nature":"lecture", "params":[("cible","texte")], "desc":"Vérifier en lecture la version et le nombre de règles de la cible FortiGate configurée"},
+    "fortigate-preparer": {"nature":"lecture", "params":[("specification","moteur_spec")], "desc":"Préparer un changement direct de règle FortiGate : sauvegarde, diff, empreinte ; aucun PUT"},
+    "fortigate-apercu": {"nature":"lecture", "params":[("identifiant","fortigate_id")], "desc":"Lire le plan direct FortiGate et son état"},
+    "fortigate-appliquer": {"nature":"ecriture", "criticite":"critique", "params":[("identifiant","fortigate_id"),("empreinte","fortigate_sha")], "desc":"Appliquer le patch exact validé, refuser la dérive, relire la règle"},
+    "fortigate-restaurer": {"nature":"ecriture", "criticite":"critique", "params":[("identifiant","fortigate_id"),("empreinte","fortigate_sha")], "desc":"Restaurer les champs du plan après nouvelle validation et contrôle de dérive"},
+    "rechercher-fichiers": {"nature":"lecture","params":[("specification","moteur_spec")],"desc":"Recherche de noms de fichiers sur Ubuntu en root, préautorisée en lecture seule, sans shell ni TOTP"},
+    "planadmin-creer": {"nature": "ecriture", "criticite":"haute", "params": [("specification", "moteur_spec")], "desc": "Plan de commandes root hôte : validation explicite de toutes les étapes avant lancement"},
+    "planadmin-reprendre": {"nature": "ecriture", "criticite":"haute", "params": [("identifiant", "moteur_id")], "desc": "Reprendre un plan root après nouvelle validation"},
+    "notification-enregistrer": {"nature": "lecture", "params": [("specification", "moteur_spec")], "desc": "Livrer le résultat d’une tâche dans sa conversation propriétaire"},
+    "reseau-audit": {"nature": "lecture", "params": [], "desc": "État réseau non filtrant et privilèges effectifs du terminal"},
+    "document-creer": {"nature": "lecture", "params": [("specification", "moteur_spec")], "desc": "Préautorisé : creer un document persistant sans action root non validée"},
+    "document-etat": {"nature": "lecture", "params": [("identifiant", "moteur_id")], "desc": "Préautorisé : etat un document persistant sans action root non validée"},
+    "document-arreter": {"nature": "lecture", "params": [("identifiant", "moteur_id")], "desc": "Préautorisé : arreter un document persistant sans action root non validée"},
+    "document-reprendre": {"nature": "lecture", "params": [("identifiant", "moteur_id")], "desc": "Préautorisé : reprendre un document persistant sans action root non validée"},
+    "plan-creer": {"nature": "lecture", "params": [("specification", "moteur_spec")], "desc": "Préautorisé : creer un plan persistant sans action root non validée"},
+    "plan-etat": {"nature": "lecture", "params": [("identifiant", "moteur_id")], "desc": "Préautorisé : etat un plan persistant sans action root non validée"},
+    "plan-arreter": {"nature": "lecture", "params": [("identifiant", "moteur_id")], "desc": "Préautorisé : arreter un plan persistant sans action root non validée"},
+    "plan-reprendre": {"nature": "lecture", "params": [("identifiant", "moteur_id")], "desc": "Préautorisé : reprendre un plan persistant sans action root non validée"},
+    "document-liste": {"nature": "lecture", "params": [("utilisateur", "texte")], "desc": "Documents persistants d’une identité"},
+    "plan-catalogue": {"nature": "lecture", "params": [], "desc": "Moteurs locaux, agents et workflows préautorisés disponibles"},
+
+    "documentation-importer": {"nature": "lecture", "params": [("chemin", "texte")],
+                               "desc": "Préautorisé : importer MD/TXT de production/echange dans la base locale expurgée et demander l'indexation"},
+    "tache-espace": {"nature": "lecture", "params": [("utilisateur", "texte")],
+                      "desc": "Préautorisation persistante : préparer l'espace de travail personnel"},
+    "tache-travail": {"nature": "lecture", "params": [("specification", "tache_spec")],
+                       "desc": "Script préautorisé non root ; seule écriture dans son espace de travail"},
+    "tache-lancer": {"nature": "ecriture", "criticite": "haute", "params": [("specification", "tache_spec")],
+                      "desc": "Script/argv générique root hôte via terminal, validation humaine puis exécution asynchrone"},
+    "tache-etat": {"nature": "lecture", "params": [("identifiant", "tache_id")],
+                    "desc": "État, stdout, stderr et code retour d'une tâche administrative"},
+    "tache-arreter": {"nature": "ecriture", "criticite": "faible", "params": [("identifiant", "tache_id")],
+                       "desc": "Arrêter uniquement un processus lancé par le moteur"},
+    "programmes": {"nature": "lecture", "params": [("filtre", "programme_filtre?")], "desc": "Programmes disponibles ; filtre facultatif, ex. php, aruba, terraform, ghidra"},
+    "etat-services": {"nature": "lecture", "params": [], "desc": "unités si-*, ollama, docker (état)"},
+    "timers": {"nature": "lecture", "params": [], "desc": "minuteries si-* (prochain / dernier passage)"},
+    "statut-service": {"nature": "lecture", "params": [("unite", "unite")], "desc": "systemctl status <unité>"},
+    "journal-service": {"nature": "lecture", "params": [("unite", "unite"), ("lignes", "lignes?")],
+                        "desc": "journalctl -u <unité> -n <lignes> (défaut 100)"},
+    "conteneurs": {"nature": "lecture", "params": [], "desc": "docker ps -a (nom, état, image)"},
+    "journal-conteneur": {"nature": "lecture", "params": [("conteneur", "conteneur"), ("lignes", "lignes?")],
+                          "desc": "docker logs --tail <lignes> <conteneur>"},
+    "disque": {"nature": "lecture", "params": [], "desc": "df -hT (systèmes de fichiers réels)"},
+    "memoire": {"nature": "lecture", "params": [], "desc": "free -m"},
+    "charge": {"nature": "lecture", "params": [], "desc": "uptime"},
+    "gpu": {"nature": "lecture", "params": [], "desc": "état GPU (rocm-smi / amd-smi / nvidia-smi s'il existe)"},
+    "ecoute": {"nature": "lecture", "params": [], "desc": "ports TCP en écoute (ss -tlnH)"},
+    "ping": {"nature": "lecture", "params": [("hote", "hote")], "desc": "ping (3 paquets) vers un hôte du SI"},
+    "test-port": {"nature": "lecture", "params": [("hote", "hote"), ("port", "port")],
+                  "desc": "test d'ouverture d'un port TCP (ncat -z, 5 s)"},
+    "dns": {"nature": "lecture", "params": [("hote", "hote")], "desc": "résolution DNS d'un nom (getent hosts)"},
+    "traceroute": {"nature": "lecture", "params": [("hote", "hote")], "desc": "chemin réseau (tracepath, 15 sauts)"},
+    "vpn-etat": {"nature": "lecture", "params": [], "desc": "tunnel IPsec EXEMPLE : état et compteurs (swanctl)"},
+    "routes": {"nature": "lecture", "params": [], "desc": "table de routage et adresses (ip route / ip -br a)"},
+    "alertes": {"nature": "lecture", "params": [], "desc": "alertes ouvertes de si-sante / Alertmanager"},
+    "etapes": {"nature": "lecture", "params": [], "desc": "liste des étapes d'installation"},
+    "etape-syntaxe": {"nature": "lecture", "params": [("etape", "etape")], "desc": "bash -n sur une étape (aucune exécution)"},
+    "executer-script": {
+        "nature": "ecriture",
+        "criticite": "haute",
+        "desc": "Execution d un script temporaire (bash ou python)",
+        "params": [("langage", "texte"), ("script", "texte")],
+        "controle": None,
+        "retour": None
+    },
+    "redemarrer-service": {"nature": "ecriture", "criticite": "faible", "params": [("unite", "unite")],
+                           "desc": "systemctl restart <unité si-*>", "controle": "statut-service"},
+    "demarrer-service": {"nature": "ecriture", "criticite": "faible", "params": [("unite", "unite")],
+                         "desc": "systemctl start <unité si-*> (ex. relancer un import oneshot)"},
+    "arreter-service": {"nature": "ecriture", "criticite": "moyenne", "params": [("unite", "unite")],
+                        "desc": "systemctl stop <unité si-*>", "controle": "statut-service",
+                        "retour": "demarrer-service"},
+    "redemarrer-conteneur": {"nature": "ecriture", "criticite": "faible", "params": [("conteneur", "conteneur")],
+                             "desc": "docker restart <conteneur si-ia-*>", "controle": "conteneurs"},
+    "purger-file": {"nature": "ecriture", "criticite": "faible", "params": [("file", "file")],
+                    "desc": "supprime les fichiers d'une file plus vieux que son âge maximal (station_regles.files)"},
+    "relancer-etape": {"nature": "ecriture", "criticite": "haute", "params": [("etape", "etape_relancable")],
+                       "desc": "install.sh <NN> (étapes listées dans station_regles.etapes_relancables seulement)"},
+    "notifier-bureau": {"nature": "notification", "params": [("titre", "texte"), ("texte", "texte")],
+                        "desc": "notification sur le bureau du compte SI (notify-send)"},
+}
+
+
+def analyser(action, args):
+    if action not in CATALOGUE:
+        raise Refus(f"action « {action} » hors catalogue station (si-agent-station catalogue)")
+    a = CATALOGUE[action]
+    r = regles()
+    obligatoires = [p for p in a["params"] if not p[1].endswith("?")]
+    if not len(obligatoires) <= len(args) <= len(a["params"]):
+        raise Refus(f"{action} : paramètres attendus {[p[0] for p in a['params']]}")
+    vals = {}
+    for (nom, typ), v in zip(a["params"], args):
+        vals[nom] = TYPES[typ.rstrip("?")](str(v), r)
+    return a, vals, r
+
+
+def commande(action, v, r):
+    """argv de la commande réelle (jamais de shell) ; None = traitement en Python."""
+    n = v.get("lignes") or "100"
+    return {
+        "etat-services": ["systemctl", "list-units", "si-*", "ollama.service", "docker.service", "--all", "--no-pager",
+                          "--plain", "--no-legend"],
+        "timers": ["systemctl", "list-timers", "si-*", "--all", "--no-pager"],
+        "statut-service": ["systemctl", "status", v.get("unite", ""), "--no-pager", "-n", "20", "-l"],
+        "journal-service": ["journalctl", "-u", v.get("unite", ""), "-n", n, "--no-pager", "-o", "short-iso"],
+        "conteneurs": ["docker", "ps", "-a", "--format", "{{.Names}}\t{{.Status}}\t{{.Image}}"],
+        "journal-conteneur": ["docker", "logs", "--tail", n, "--timestamps", v.get("conteneur", "")],
+        "disque": ["df", "-hT", "-x", "tmpfs", "-x", "devtmpfs", "-x", "overlay", "-x", "squashfs", "-x", "efivarfs"],
+        "memoire": ["free", "-m"],
+        "charge": ["uptime"],
+        "ecoute": ["ss", "-tlnH"],
+        "ping": ["ping", "-c", "3", "-W", "2", v.get("hote", "")],
+        "test-port": ["ncat", "-z", "-v", "-w", "5", v.get("hote", ""), v.get("port", "0")],
+        "dns": ["getent", "hosts", v.get("hote", "")],
+        "traceroute": ["tracepath", "-m", "15", v.get("hote", "")],
+        "vpn-etat": ["swanctl", "--list-sas"],
+        "routes": ["ip", "route"],
+        "etape-syntaxe": ["bash", "-n", str(next(iter(sorted(paquet(r).glob(f"steps/{v.get('etape')}-*.sh"))),
+                                                  paquet(r) / "steps" / f"{v.get('etape')}-absente.sh"))]
+        if action == "etape-syntaxe" else None,
+        "redemarrer-service": ["systemctl", "restart", v.get("unite", "")],
+        "demarrer-service": ["systemctl", "start", "--no-block", v.get("unite", "")],
+        "arreter-service": ["systemctl", "stop", v.get("unite", "")],
+        "redemarrer-conteneur": ["docker", "restart", "--time", "30", v.get("conteneur", "")],
+        # hors du bac à sable du service si-agent (ProtectSystem=strict) : unité transitoire lancée par systemd
+        "relancer-etape": ["systemd-run", f"--unit=si-agent-etape-{v.get('etape', '')}-{int(time.time())}", "--wait",
+                           "--collect", "--pipe", "--quiet", "--property=TimeoutStartSec=3600",
+                           str(paquet(r) / "install.sh"), v.get("etape", "")],
+    }.get(action)
+
+
+def lancer(argv, delai=DELAI):
+    if _TEST:
+        if argv[:2] == ["systemctl", "list-units"] and os.environ.get("SI_AGENT_STATION_FAUX_ETAT"):
+            return os.environ["SI_AGENT_STATION_FAUX_ETAT"].replace("\\n", "\n") + "\n", 0
+        with open(os.environ.get("SI_AGENT_STATION_TRACE", os.devnull), "a", encoding="utf-8") as t:
+            t.write(" ".join(argv) + "\n")
+        return f"[test] {' '.join(shlex.quote(x) for x in argv)}\n", 0
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=delai, check=False,
+                           env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8", "SYSTEMD_COLORS": "0"})
+    except FileNotFoundError:
+        return f"[commande absente : {argv[0]}]\n", 1
+    except subprocess.TimeoutExpired:
+        return f"[délai dépassé : {delai} s]\n", 1
+    sortie = r.stdout + (f"\n[stderr]\n{r.stderr}" if r.stderr.strip() else "")
+    return sortie, r.returncode
+
+
+def python_action(action, v, r, reel):
+    if action in ('winrm-diagnostic', 'winrm-executer'):
+        operation = 'diagnostic' if action == 'winrm-diagnostic' else 'executer' if reel else 'apercu'
+        value = v.get('cible') or v.get('specification')
+        run = subprocess.run(['/opt/si-ia/venv-winrm/bin/python', '-I',
+                              '/usr/local/lib/si-ia/execution/winrm_admin.py', operation, value],
+                             capture_output=True, text=True, timeout=360)
+        return run.stdout + run.stderr, run.returncode
+    if action.startswith('fortigate-'):
+        operation = action.split('-', 1)[1]
+        args = [v['specification']] if operation == 'preparer' else [v['cible']] if operation == 'diagnostic' else [v['identifiant']]
+        if operation in ('appliquer', 'restaurer'):
+            if not reel:
+                operation = 'apercu'
+            else:
+                args.append(v['empreinte'])
+        run = subprocess.run(['/opt/si-ia/venv/bin/python', '-I',
+                              '/usr/local/lib/si-ia/execution/fortigate_direct.py', operation, *args],
+                             capture_output=True, text=True, timeout=60)
+        return run.stdout + run.stderr, run.returncode
+    if action == "rechercher-fichiers":
+        run=subprocess.run(['/usr/bin/python3','-I','/usr/local/lib/si-ia/execution/diagnostics.py',v['specification']],capture_output=True,text=True,timeout=25)
+        return run.stdout+run.stderr,run.returncode
+    if action == "notification-enregistrer":
+        run = subprocess.run(['/usr/bin/docker','exec','si-ia-terminal-terminal-1','chroot','/host','/usr/bin/python3','-I','/usr/local/lib/si-ia/execution/notifications.py','enregistrer',v['specification']],capture_output=True,text=True,timeout=30)
+        return run.stdout + run.stderr, run.returncode
+    if action == "reseau-audit":
+        run = subprocess.run(['/usr/bin/python3','-I','/usr/local/lib/si-ia/execution/reseau_audit.py'],capture_output=True,text=True,timeout=30)
+        return run.stdout + run.stderr, run.returncode
+    if action.startswith(("document-", "plan-", "planadmin-")):
+        return moteur_action(action, v, reel)
+    if action in ("documentation-importer", "tache-lancer", "tache-travail", "tache-espace", "tache-etat", "tache-arreter", "programmes"):
+        return tache_action(action, v, reel)
+    if action == "executer-script" and not reel:
+        return json.dumps({"simulation": True, "langage": v.get("langage"), "script": v.get("script")}), 0
+    if action == "executer-script":
+        return action_executer_script(v)
+    if action == "gpu":
+        for argv in (["amd-smi", "metric", "--usage", "--mem-usage", "--temperature"], ["rocm-smi", "--showuse",
+                     "--showmeminfo", "vram", "--showtemp"], ["nvidia-smi", "--query-gpu=name,memory.used,memory.total,"
+                     "utilization.gpu,temperature.gpu", "--format=csv"]):
+            if _TEST or any(os.access(os.path.join(d, argv[0]), os.X_OK) for d in ("/usr/bin", "/opt/rocm/bin")):
+                return lancer(argv)
+        return "aucun outil GPU (amd-smi, rocm-smi, nvidia-smi) ; GPU absent ?\n", 1
+    if action == "alertes":
+        d = pathlib.Path("/var/lib/si-ia/sante/alertes")
+        if _TEST:
+            return "[test] aucune alerte\n", 0
+        lignes = []
+        for f in sorted(d.glob("*"))[:200] if d.is_dir() else []:
+            try:
+                lignes.append(f"{f.name} : {f.read_text(encoding='utf-8', errors='replace').strip()[:300]}")
+            except OSError:
+                continue
+        return ("\n".join(lignes) or "aucune alerte ouverte") + "\n", 0
+    if action == "etapes":
+        return "\n".join(sorted(p.name for p in (paquet(r) / "steps").glob("[0-9][0-9]-*.sh"))) + "\n", 0
+    if action == "purger-file":
+        spec = (r.get("files") or {})[v["file"]]
+        chemin = pathlib.Path(str(spec.get("chemin", "")).replace("{SI_ROOT}", SI_ROOT))
+        age = float(spec.get("age_h", 24))
+        if not str(chemin).startswith(SI_ROOT + "/") or ".." in chemin.parts:
+            raise Refus(f"file {v['file']} : chemin hors {SI_ROOT}")
+        limite = time.time() - age * 3600
+        cands = [f for f in (chemin.iterdir() if chemin.is_dir() else []) if f.is_file() and not f.is_symlink()
+                 and f.stat().st_mtime < limite]
+        if not reel:
+            return f"{len(cands)} fichier(s) de plus de {age:g} h dans {chemin} seraient supprimés\n", 0
+        n = 0
+        for f in cands:
+            try:
+                f.unlink()
+                n += 1
+            except OSError:
+                pass
+        return f"{n}/{len(cands)} fichier(s) supprimé(s) dans {chemin} (plus de {age:g} h)\n", 0
+    if action == "notifier-bureau":
+        if _TEST:
+            return f"[test] notify-send {v.get('titre')!r}\n", 0
+        u = SI_USER
+        if not u:
+            return "SI_USER inconnu\n", 1
+        import pwd  # noqa: PLC0415
+        bus = f"/run/user/{pwd.getpwnam(u).pw_uid}/bus"
+        if not os.path.exists(bus):
+            return "pas de session graphique\n", 0
+        return lancer(["runuser", "-u", u, "--", "env", f"DBUS_SESSION_BUS_ADDRESS=unix:path={bus}", "notify-send",
+                       "-a", "SI-IA agent", "-i", "dialog-information", v.get("titre", "si-agent"), v.get("texte", "")], 15)
+    return None
+
+
+def trace(ev):
+    # L’empreinte prouve la commande ; les scripts restent dans le registre protégé.
+    if isinstance(ev.get('parametres'),dict) and ev['parametres'].get('specification'):
+        import hashlib
+        ev={**ev,'parametres':{**ev['parametres'],'specification':{'sha256':hashlib.sha256(ev['parametres']['specification'].encode()).hexdigest()}}}
+    ev = {"horodatage": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+          "sudo_user": os.environ.get("SUDO_USER", ""), **ev}
+    if _TEST:
+        return
+    try:
+        import syslog  # noqa: PLC0415
+        syslog.openlog("si-agent-station", 0, syslog.LOG_AUTH)
+        syslog.syslog(syslog.LOG_NOTICE, json.dumps(ev, ensure_ascii=False)[:3000])
+    except OSError:
+        pass
+
+
+def arret_actif():
+    return any(p.exists() for p in ARRETS)
+
+
+def main(argv):
+    if not argv:
+        print(__doc__)
+        return 3
+    mode, reste = argv[0], argv[1:]
+    if not _TEST and os.geteuid() != 0:
+        print("REFUS : à lancer par si-agent via sudo", file=sys.stderr)
+        return 3
+    if not _TEST and os.environ.get("SUDO_USER") not in ("si-agent", None):
+        print("REFUS : réservé au compte si-agent", file=sys.stderr)
+        return 2
+    if mode == "catalogue":
+        print(json.dumps({k: {"nature": a["nature"], "criticite": a.get("criticite"), "description": a["desc"],
+                              "parametres": [p[0] + ("?" if p[1].endswith("?") else "") for p in a["params"]],
+                              "controle": a.get("controle"), "retour": a.get("retour")} for k, a in CATALOGUE.items()},
+                         ensure_ascii=False))
+        return 0
+    if mode not in ("verifier", "simuler", "executer") or not reste:
+        print(__doc__)
+        return 3
+    action, args = reste[0], reste[1:]
+    try:
+        a, v, r = analyser(action, args)
+        if mode == "verifier":
+            print(json.dumps({"admis": True, "action": action, "nature": a["nature"], "criticite": a.get("criticite"),
+                              "parametres": v}, ensure_ascii=False))
+            return 0
+        argv_cmd = commande(action, v, r)
+        if mode == "simuler":
+            etat = ""
+            if a["nature"] == "ecriture" and a.get("controle"):
+                ctl = commande(a["controle"], v, r)
+                etat, _ = lancer(ctl, 30) if ctl else ("", 0)
+            if argv_cmd:
+                print(f"SIMULATION station : {' '.join(shlex.quote(x) for x in argv_cmd)} (non exécuté)")
+            else:
+                s, _ = python_action(action, v, r, reel=False) or ("", 0)
+                arguments = '(spécification décodée ci-dessous)' if action in ('tache-lancer','planadmin-creer') else ' '.join(args)
+                print(f"SIMULATION station : {action} {arguments}\n{s}", end="")
+            if etat:
+                print(f"--- état actuel ---\n{etat[:4000]}", end="")
+            trace({"mode": "simuler", "action": action, "parametres": v})
+            return 0
+        if a["nature"] == "ecriture" and arret_actif():
+            raise Refus("kill switch actif (/etc/si-ia/agent/ARRET) : aucune écriture")
+        t0 = time.time()
+        res = python_action(action, v, r, reel=True) if argv_cmd is None else lancer(argv_cmd, 3600 if action == "relancer-etape" else DELAI)
+        if res is None:
+            raise Refus(f"{action} : pas d'exécuteur")
+        sortie, code = res
+        if len(sortie) > MAX_SORTIE:
+            sortie = sortie[-MAX_SORTIE:]
+        print(sortie, end="" if sortie.endswith("\n") else "\n")
+        trace({"mode": "executer", "action": action, "parametres": v, "code": code, "duree_s": round(time.time() - t0, 1)})
+        return 1 if code else 0
+    except Refus as e:
+        trace({"mode": mode, "action": action, "refus": str(e)})
+        print(f"REFUS : {e}", file=sys.stderr)
+        return 2
+
+
+
+
+def action_executer_script(v):
+    langage = str(v.get("langage", "")).lower()
+    script_contenu = str(v.get("script", ""))
+
+    if not langage or not script_contenu:
+        raise Refus("Paramètres manquants : langage et script requis.")
+
+    if langage not in ("bash", "python", "python3"):
+        raise Refus(f"Langage non supporté : {langage}. Utiliser 'bash' ou 'python'")
+
+    interdictions = ["/etc/shadow", "si-agent.service", "si-agent-station", "authorized_keys"]
+    for mot in interdictions:
+        if mot in script_contenu:
+            raise Refus(f"Mot-clé interdit détecté : {mot}")
+
+    import tempfile, subprocess
+    suffix = ".py" if "python" in langage else ".sh"
+    interpreteur = ["python3", "-u"] if "python" in langage else ["bash"]
+
+    with tempfile.NamedTemporaryFile(mode="w", suffix=suffix, delete=False, encoding="utf-8") as f:
+        f.write(script_contenu)
+        tmp_name = f.name
+
+    try:
+        res = subprocess.run(interpreteur + [tmp_name], capture_output=True, text=True, timeout=30)
+        sortie = res.stdout + res.stderr
+        if not sortie:
+            sortie = "[Script exécuté sans texte de sortie]\n"
+        return sortie, res.returncode
+    except subprocess.TimeoutExpired:
+        return "Erreur : Délai d exécution dépassé (30s max)\n", 1
+    except Exception as e:
+        return f"Erreur d exécution : {e}\n", 1
+    finally:
+        try:
+            import os
+            os.unlink(tmp_name)
+        except Exception:
+            pass
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

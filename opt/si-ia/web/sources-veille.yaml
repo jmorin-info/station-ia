@@ -1,0 +1,85 @@
+# Sources de la veille (si-veille). Copié en /etc/si-ia/web/sources-veille.yaml par l'étape 63, jamais écrasé.
+# type : certfr (flux RSS + détail JSON des avis/alertes) | kev (catalogue CISA) | nvd (API 2.0, par CPE du
+#        registre) | msrc (CVRF mensuel Microsoft) | rss (flux RSS/Atom d'un PSIRT éditeur)
+# robots : false uniquement pour des API conçues pour l'accès automatisé ; sinon robots.txt est respecté.
+# actif : false = source décrite mais non interrogée (URL à confirmer : « si-veille flux --source <id> » pour tester).
+# Toutes les URL doivent relever de domaines-confiance.txt (mode strict) et être autorisées en sortie.
+version: 1
+
+sources:
+  - id: certfr-avis
+    type: certfr
+    url: https://www.cert.ssi.gouv.fr/avis/feed/
+  - id: certfr-alertes
+    type: certfr
+    url: https://www.cert.ssi.gouv.fr/alerte/feed/
+  - id: cisa-kev
+    type: kev
+    url: https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
+  - id: nvd
+    type: nvd
+    url: https://services.nvd.nist.gov/rest/json/cves/2.0
+    robots: false                # API publique ; clé facultative /etc/si-ia/web/nvd-api.key (5 → 50 req. / 30 s)
+  - id: msrc
+    type: msrc
+    url: https://api.msrc.microsoft.com/cvrf/v3.0/cvrf/{mois}     # {mois} = 2026-Oct
+    robots: false
+  - id: fortinet-psirt
+    type: rss
+    editeur: Fortinet
+    url: https://filestore.fortinet.com/fortiguard/rss/ir.xml
+  - id: msrc-rss
+    type: rss
+    editeur: Microsoft
+    url: https://api.msrc.microsoft.com/update-guide/rss
+    robots: false
+    filtre: "Windows Server|Exchange|Active Directory|Kerberos|NTLM|SMB|Remote Desktop|Netlogon|Certificate Services"
+  - id: 3cx-blog
+    type: rss
+    editeur: 3CX
+    url: https://www.3cx.com/blog/feed/
+    filtre: "security|sécurité|vulnerab|CVE|update|mise à jour"
+    a_verifier: true
+  # --- Éditeurs dont le flux exact est à confirmer (CERT-FR, NVD et KEV les couvrent déjà) ---
+  - id: hpe-aruba-psirt
+    type: rss
+    editeur: HPE Aruba Networking
+    url: https://arubanetworking.hpe.com/security-advisories/feed/      # À CONFIRMER (sinon CSAF csaf.arubanetworks.com)
+    actif: false
+  - id: vmware-vmsa
+    type: rss
+    editeur: VMware
+    url: https://support.broadcom.com/web/ecx/security-advisory/rss      # À CONFIRMER (portail en JavaScript)
+    actif: false
+  - id: veeam-kb
+    type: rss
+    editeur: Veeam
+    url: https://www.veeam.com/services/kb-rss                           # À CONFIRMER
+    filtre: "vulnerab|security|CVE"
+    actif: false
+  - id: eset-avis
+    type: rss
+    editeur: ESET
+    url: https://support.eset.com/en/rss/ca-security-advisories          # À CONFIRMER
+    actif: false
+
+# Domaines contactés par SearXNG (moteurs de settings.yml) : à autoriser en sortie pour la recherche
+moteurs_domaines:
+  - duckduckgo.com
+  - html.duckduckgo.com
+  - search.brave.com
+  - www.mojeek.com
+  - www.startpage.com
+  - www.bing.com
+  - fr.wikipedia.org
+  - en.wikipedia.org
+  - api.github.com
+  - api.stackexchange.com
+
+# Domaines utiles UNIQUEMENT pendant l'installation / les mises à jour (étape 63)
+installation_domaines:
+  - pypi.org
+  - files.pythonhosted.org
+  - registry-1.docker.io
+  - auth.docker.io
+  - production.cloudflare.docker.com

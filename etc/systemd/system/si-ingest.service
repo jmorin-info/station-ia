@@ -1,0 +1,11 @@
+[Unit]
+Description=SI-IA indexation de la base de connaissances
+After=ollama.service docker.service
+[Service]
+Type=oneshot
+User=utilisateur
+Group=si-ia
+ExecStart=/usr/local/bin/si-ingest
+Nice=15
+IOSchedulingClass=idle
+CPUWeight=20

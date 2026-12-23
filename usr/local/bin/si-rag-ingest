@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# 09/12/2026 (demande de l’administrateur)  Ingestion RAG : --simuler par defaut (n'ecrit rien) ; --appliquer pour ecrire.
+# A lancer en tant que utilisateur (ecrit dans /srv/si-kb/99_ADMIN et Qdrant). Voir si_rag.py.
+export SI_MCP_CLIENT=local
+cd /opt/si-ia/kb && exec "/opt/si-ia/venv/bin/python" "/opt/si-ia/kb/si_rag.py" "$@"

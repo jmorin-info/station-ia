@@ -1,0 +1,8 @@
+[Unit]
+Description=SI-IA contrôle du pare-feu des bacs à sable (toutes les 30 s)
+[Timer]
+OnBootSec=20s
+OnUnitActiveSec=30s
+AccuracySec=5s
+[Install]
+WantedBy=timers.target

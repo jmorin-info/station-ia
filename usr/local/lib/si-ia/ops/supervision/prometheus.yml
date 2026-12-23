@@ -1,0 +1,29 @@
+# SI-IA (étape 86) : Prometheus local, 127.0.0.1 uniquement. Cibles locales seulement (aucune collecte du SI).
+# Règles d'alerte : /etc/si-ia/supervision/regles (monté en lecture seule), rechargées par SIGHUP (étape 86).
+global:
+  scrape_interval: 30s
+  scrape_timeout: 10s
+  evaluation_interval: 30s
+
+rule_files:
+  - /etc/prometheus/regles/*.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["127.0.0.1:@SUP_ALERTMANAGER_PORT@"]
+
+scrape_configs:
+  - job_name: station
+    static_configs:
+      - targets: ["127.0.0.1:9100"]
+  - job_name: qdrant
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["127.0.0.1:6333"]
+  - job_name: prometheus
+    static_configs:
+      - targets: ["127.0.0.1:@SUP_PROMETHEUS_PORT@"]
+  - job_name: alertmanager
+    static_configs:
+      - targets: ["127.0.0.1:@SUP_ALERTMANAGER_PORT@"]

@@ -1,0 +1,11 @@
+# 09/12/2026 (demande de l’administrateur)  NON ACTIVE par l'installateur. Nuit, apres les autres travaux.
+[Unit]
+Description=SI-IA ingestion RAG nocturne
+
+[Timer]
+OnCalendar=*-*-* 03:40:00
+RandomizedDelaySec=300
+Persistent=true
+
+[Install]
+WantedBy=timers.target

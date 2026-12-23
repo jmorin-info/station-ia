@@ -1,0 +1,13 @@
+# - 09/12/2026 (demande de l’administrateur) - ComfyUI a la demande (chantier 20261209 / comfyui-ondemand)
+# Ecoute 127.0.0.1:8188 a la place de ComfyUI (qui passe sur 8189). Une connexion reveille le proxy, qui reveille ComfyUI.
+# Retour : appliquer-comfyui-ondemand.sh --retour
+[Unit]
+Description=Socket d'activation ComfyUI (127.0.0.1:8188)
+
+[Socket]
+ListenStream=127.0.0.1:8188
+Service=si-comfyui-proxy.service
+Accept=no
+
+[Install]
+WantedBy=sockets.target

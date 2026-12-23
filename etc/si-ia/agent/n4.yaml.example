@@ -1,0 +1,80 @@
+actions:
+- nom: relancer-service-station
+  description: Redémarrer un service de collecte / d'outillage de la station en échec
+  active: true
+  execution:
+    type: station
+    action: redemarrer-service
+  parametres:
+    unite:
+    - si-collecte-import.service
+    - si-oxidized-export.service
+    - si-oxidized.service
+    - si-metriques.service
+    - si-alertes.service
+    - si-ingest.service
+    - si-veille.service
+    - si-doc-etat.service
+    - si-drift.service
+    - si-web-passerelle.service
+    - si-rerank.service
+    - si-mcpo.service
+    - si-team-api.service
+  plafonds:
+    par_heure: 2
+    par_jour: 4
+  plages:
+  - lun-dim 00:00-23:59
+  declencheur:
+    service_en_echec: true
+- nom: relancer-conteneur-station
+  description: Redémarrer un conteneur de la station (hors Open WebUI)
+  active: true
+  execution:
+    type: station
+    action: redemarrer-conteneur
+  parametres:
+    conteneur:
+    - si-ia-qdrant-1
+    - si-ia-web-searxng-1
+    - si-ia-supervision-grafana-1
+    - si-ia-supervision-prometheus-1
+    - si-ia-supervision-alertmanager-1
+    - si-ia-team-gestion-1
+    - si-ia-gitea-gitea-1
+  plafonds:
+    par_heure: 1
+    par_jour: 3
+  plages:
+  - lun-dim 00:00-23:59
+- nom: purger-file-station
+  description: Purger une file de fichiers temporaires (dépôts partiels, travail du
+    pont) au-delà de son âge maximal
+  active: true
+  execution:
+    type: station
+    action: purger-file
+  parametres:
+    file:
+    - depot-partiels
+    - pont-travail
+  plafonds:
+    par_heure: 1
+    par_jour: 2
+  plages:
+  - lun-dim 00:00-23:59
+- nom: relancer-collecte-windows
+  description: Redémarrer le service de collecte applicatif d'un serveur membre (JEA
+    ENT.IA.Serveurs) — À ACTIVER
+  active: false
+  execution:
+    type: ps_ecriture
+    commande: Restart-Service -Name {service}
+  parametres:
+    hote: []
+    service: []
+  plafonds:
+    par_heure: 1
+    par_jour: 2
+  plages:
+  - lun-ven 07:00-20:00

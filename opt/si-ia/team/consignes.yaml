@@ -1,0 +1,30 @@
+# Consignes d'exploitation appliquées par la cellule SI (si-team) — EXEMPLE GÉNÉRIQUE à adapter.
+# 1. Le texte de chaque consigne est injecté dans l'invite de TOUS les rôles.
+# 2. Les « motifs » (expressions régulières, insensibles à la casse) sont cherchés dans la proposition de
+#    l'Architecte (options, plan, commandes, retour arrière) : toute correspondance devient une ALERTE du dossier,
+#    à lever explicitement par l'humain.
+# gravite : bloquante (la décision ne peut pas être « go » sans lever l'alerte) | alerte | rappel (sans motif)
+# Copié en /etc/si-ia/team/consignes.yaml à l'installation, jamais écrasé ensuite : remplacer ces exemples par
+# les règles propres à votre environnement.
+consignes:
+  - id: go-explicite
+    gravite: rappel
+    texte: "Aucune action à impact visible sans accord explicite du responsable désigné."
+
+  - id: winrm-recurse
+    gravite: bloquante
+    texte: "Jamais de Get-ChildItem -Recurse sur un volume distant via WinRM (risque de saturation du serveur)."
+    motifs:
+      - '(Invoke-Command|Enter-PSSession|New-PSSession)[\s\S]{0,400}(Get-ChildItem|\bgci\b|\bdir\b|\bls\b)[^\n]{0,200}-Recurse'
+
+  - id: identite-masse
+    gravite: alerte
+    texte: "Aperçu nominatif et accord avant tout changement d'identité de masse (annuaire, groupes) ; aucune écriture dans l'annuaire cloud par l'IA."
+    motifs:
+      - 'Get-AD(User|Group|Computer)\s+-Filter\s+\*[\s\S]{0,200}\|\s*(Set|Remove|Disable|Move|Add)-AD'
+      - '(Add|Remove)-ADGroupMember[^\n]{0,120}\(\s*Get-AD'
+      - '(New|Update|Remove|Set)-Mg(User|Group|Application|ServicePrincipal)'
+
+  - id: dc-production
+    gravite: rappel
+    texte: "Les contrôleurs de domaine sont en production : rien n'y est installé pour l'IA ; collectes par API ou dépôt, jamais de balayage lourd ; sauvegarde et retour arrière prêts avant tout changement."

@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block titre %}Agent d'exécution{% endblock %}
+{% block contenu %}
+<h1>Agent d'exécution (si-agent)</h1>
+<p>Actions proposées par l'IA (modèle local, Claude, boucle de fond). Rien ne s'exécute sans validation ; sur cette page,
+  chaque validation exige le <strong>code TOTP</strong> du validateur. Kill switch :
+  <strong class="{{ 'ko' if kill else '' }}">{{ 'ACTIF' if kill else 'inactif' }}</strong></p>
+<p>
+  {% for st in ['en_attente', 'en_cours', 'executee', 'echec', 'retour-arriere', 'refusee', 'expiree'] %}
+  <a href="/agent?statut={{ st }}">{% if st == statut %}<strong>{{ st }}</strong>{% else %}{{ st }}{% endif %}</a>
+  {% endfor %}
+</p>
+{% if erreur %}<p class="ko">{{ erreur }}</p>{% endif %}
+<table>
+  <tr><th>Demande</th><th>Créée</th><th>Origine</th><th>Criticité</th><th>Commandes</th><th>Validations</th></tr>
+  {% for d in demandes %}
+  <tr>
+    <td><a href="/agent/voir?id={{ d.id }}">{{ d.id }}</a></td><td>{{ d.cree }}</td><td>{{ d.client }} / {{ d.origine }}</td>
+    <td>{{ d.criticite }}{% if d.totp %} (TOTP){% endif %}</td>
+    <td>{% for e in d.etapes %}<code>{{ e.cible }} : {{ e.commande[:90] }}</code><br>{% endfor %}</td>
+    <td>{{ d.validations|length }} / {{ d.validations_requises }}</td>
+  </tr>
+  {% else %}<tr><td colspan="6">Aucune demande.</td></tr>{% endfor %}
+</table>
+{% if s.role == 'admin' %}
+<section class="carte">
+  <h2>Arrêt d'urgence</h2>
+  <form method="post" action="/agent/arret">
+    <input type="hidden" name="csrf_jeton" value="{{ s.csrf }}">
+    <label>Motif <input name="motif" maxlength="200"></label>
+    <button type="submit">Arrêter l'agent (kill switch)</button>
+  </form>
+  <p class="note">Bloque toute lecture, proposition, validation et exécution, y compris le N4. Reprise uniquement au terminal : <code>sudo si-agent reprise</code>.</p>
+</section>
+{% endif %}
+{% endblock %}

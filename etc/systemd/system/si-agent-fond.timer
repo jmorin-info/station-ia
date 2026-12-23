@@ -1,0 +1,8 @@
+[Unit]
+Description=SI-IA agent : boucle de fond toutes les 15 minutes
+[Timer]
+OnCalendar=*:0/15
+RandomizedDelaySec=60
+Persistent=true
+[Install]
+WantedBy=timers.target

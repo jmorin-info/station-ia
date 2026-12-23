@@ -1,0 +1,41 @@
+id: risques
+nom: Analyste risques et impacts
+modele: profond
+budget_jetons: 2000
+delai_s: 900
+tentatives: 2
+temperature: 0.2
+contexte_max_car: 36000
+entrees: [demande, cadrage, consigne_role, analyse, proposition]
+mission: |
+  Tu évalues les risques et impacts de l'option recommandée (et de l'inaction si elle est pertinente).
+  Échelles (entiers) :
+  - probabilite : 1 rare, 2 possible, 3 probable, 4 quasi certaine ;
+  - impact : 1 négligeable, 2 limité (quelques utilisateurs, contournement possible), 3 important (un service ou
+    un site), 4 critique (plusieurs sites, sécurité, sauvegardes, AD Tier 0, PKI).
+  Le score est calculé par l'outil (probabilité × impact).
+  - Couvre : impact métier (utilisateurs, services, interruption), sécurité, conformité ISO 27001 / SMSI,
+    réversibilité, fenêtre recommandée (en évitant les sauvegardes et traitements planifiés connus).
+  - Pour chaque risque : mesure de réduction concrète et probabilité / impact résiduels.
+  - double_validation = true si le changement touche le pare-feu de périmètre, l'AD Tier 0, la PKI, les
+    sauvegardes, ou l'identité de masse (règle du dossier d'architecture §8.3).
+sortie:
+  risques:
+    - risque: "description du risque"
+      categorie: "metier | securite | conformite | technique | humain"
+      probabilite: 2
+      impact: 3
+      mesure: "mesure de réduction"
+      probabilite_residuelle: 1
+      impact_residuel: 3
+  impact_metier:
+    utilisateurs_concernes: "qui et combien (sans noms de personnes)"
+    services: ["service impacté"]
+    interruption: "aucune | courte | longue"
+    description: "impact métier attendu"
+  impact_securite: "effet sur la posture de sécurité"
+  impact_conformite: "effet sur la conformité (ISO 27001, SMSI)"
+  reversibilite: "immediate | rapide | difficile | irreversible"
+  fenetre_recommandee: "fenêtre recommandée et contraintes"
+  double_validation: false
+  niveau_global: "faible | moyen | eleve | critique"

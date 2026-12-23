@@ -1,0 +1,11 @@
+# SI-IA – tranche « interactive » : Ollama, API de la cellule, routeur LiteLLM, rerank, SearXNG, conteneurs
+# d'interface (Open WebUI, gestion, Qdrant). Priorité CPU/IO élevée ; protection mémoire (MemoryLow) pour que
+# l'indexation ou un navigateur ne chassent pas de la RAM les poids du modèle profond (débordement MoE).
+[Unit]
+Description=SI-IA tranche interactive (inférence et interfaces)
+Before=slices.target
+
+[Slice]
+CPUWeight=@PERF_CPU_INTERACTIF@
+IOWeight=@PERF_IO_INTERACTIF@
+MemoryLow=@PERF_MEMLOW_INTERACTIF@

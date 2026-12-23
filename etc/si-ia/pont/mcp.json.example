@@ -1,0 +1,35 @@
+{
+  "mcpServers": {
+    "si-local": {
+      "command": "/usr/local/bin/si-mcp",
+      "args": [],
+      "env": {
+        "SI_MCP_CLIENT": "claude"
+      }
+    },
+    "si-graph": {
+      "command": "/usr/local/bin/si-mcp-graph",
+      "args": [],
+      "env": {
+        "SI_MCP_CLIENT": "claude"
+      }
+    },
+    "si-team": {
+      "command": "/usr/local/bin/si-team",
+      "args": [
+        "mcp"
+      ],
+      "env": {
+        "SI_TEAM_CLIENT": "claude"
+      }
+    },
+    "si-agent": {
+      "command": "/usr/local/bin/si-mcp-agent",
+      "args": [],
+      "env": {
+        "SI_MCP_CLIENT": "claude",
+        "SI_AGENT_ORIGINE": "pont-claude"
+      }
+    }
+  }
+}

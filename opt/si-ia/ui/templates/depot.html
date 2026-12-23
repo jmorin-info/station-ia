@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block titre %}Dépôt{% endblock %}
+{% block contenu %}
+<h1>Boîte de dépôt</h1>
+<p class="note">Fichiers bruts déposés dans <code>{{ racine }}</code> (jamais exécutés, jamais indexés tels quels), avec empreinte SHA-256.
+Les importer ensuite sur la station, par exemple <code>si-import dc {{ racine }}/&lt;fichier&gt;</code> ou <code>si-audit pingcastle {{ racine }}/&lt;fichier&gt;</code>,
+puis supprimer le fichier déposé. Jamais de sauvegarde complète, de mot de passe ni de carte d'attaque ici (zone restreinte).</p>
+{% if s.role == 'admin' %}
+<section class="carte">
+  <form method="post" action="/depot" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_jeton" value="{{ s.csrf }}">
+    <label>Fichier (max {{ max_mo }} Mo) <input type="file" name="fichier" required></label>
+    <button type="submit">Déposer</button>
+  </form>
+</section>
+{% endif %}
+<table>
+  <tr><th>Date</th><th>Fichier</th><th>Taille</th><th>SHA-256</th></tr>
+  {% for f in fichiers %}<tr><td>{{ f.date }}</td><td>{{ f.nom }}</td><td>{{ f.taille_mo }} Mo</td><td><code>{{ f.sha256[:16] }}…</code></td></tr>
+  {% else %}<tr><td colspan="4">Boîte vide.</td></tr>{% endfor %}
+</table>
+{% endblock %}

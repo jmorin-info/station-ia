@@ -1,0 +1,334 @@
+#!/usr/bin/env bash
+# durcir-labops-reseau.sh - isole le reseau docker « labops-net » de l'hote et des autres reseaux docker (prod).
+# 09/12/2026 (demande de l’administrateur).  a relire puis lancer par l'agent principal, apres go de l’administrateur.
+#
+#   --simuler   (defaut) n'ecrit RIEN : detecte labops-net (lecture seule) et AFFICHE les regles qui seraient posees
+#   --appliquer sauvegarde, pose les regles, installe le service oneshot + minuteur de re-pose, controle
+#   --retour    retire les regles et le service (derniere sauvegarde gardee) ; ne touche a rien d'autre
+#   (internes, utilises par le service :  --poser  /  --retirer)
+#
+# POURQUOI DEUX CHAINES (point technique important) :
+#   * DOCKER-USER ne voit que le trafic ROUTE (FORWARD) : conteneur -> autre conteneur / reseau docker / exterieur.
+#   * Un conteneur qui joint un service de l'HOTE (Open WebUI :3000, Ollama :11434...) arrive en INPUT, PAS en FORWARD :
+#     DOCKER-USER ne peut donc PAS le bloquer. Il faut une regle INPUT limitee a l'interface du bridge labops.
+#   Regles posees (toutes limitees a `-i <bridge de labops-net>` : AUCUN effet sur les conteneurs de prod) :
+#     DOCKER-USER  -i BR -j LABOPS-FWD    ; LABOPS-FWD : labops<->labops accepte, labops -> docker0 / br-* / autres bridges refuse,
+#                                            le reste (exterieur : pull d'images, Internet) laisse a Docker (RETURN)
+#     INPUT        -i BR -j LABOPS-INPUT  ; LABOPS-INPUT : retour de connexions etablies accepte, ports hote listes
+#                                            (LABOPS_HOTE_AUTORISE) acceptes, tout le reste refuse (REJECT)
+#   Les acces depuis l'hote vers labops (ex. 127.0.0.1:18080 -> labops-nginx) ne sont pas touches (autre sens).
+#
+# Variables facultatives (environnement) :
+#   LABOPS_RESEAU        nom du reseau docker (defaut labops-net)
+#   LABOPS_IFACE         force l'interface du bridge (sinon deduite de docker network inspect)
+#   LABOPS_SUBNET        force le sous-reseau (affichage / option LAN)
+#   LABOPS_HOTE_AUTORISE ports de l'hote joignables depuis labops, ex. "tcp:53 udp:53" (defaut : aucun)
+#   LABOPS_BLOQUER_LAN=1 refuse aussi labops -> 10/8, 172.16/12, 192.168/16, 100.64/10 hors son propre sous-reseau
+#                        (defaut 0 : exterieur = tout ce qui n'est pas docker/hote ; a decider par l’administrateur)
+# Persistance : service systemd oneshot (pas iptables-persistent : netfilter-persistent sauverait aussi les regles
+# DYNAMIQUES de Docker et les rejouerait au boot, avec des conteneurs/ports obsoletes).
+set -euo pipefail
+
+MODE="simuler"
+for a in "$@"; do
+  case "$a" in
+    --simuler) MODE=simuler ;;
+    --appliquer) MODE=appliquer ;;
+    --retour) MODE=retour ;;
+    --poser) MODE=poser ;;
+    --retirer) MODE=retirer ;;
+    *) echo "Argument inconnu : $a (--simuler | --appliquer | --retour)" >&2; exit 2 ;;
+  esac
+done
+
+RESEAU="${LABOPS_RESEAU:-labops-net}"
+HOTE_AUTORISE="${LABOPS_HOTE_AUTORISE:-}"
+BLOQUER_LAN="${LABOPS_BLOQUER_LAN:-0}"
+SAUV_RACINE=/var/lib/si-ia/sauvegardes/chantier-20261209/durcissement-reseau
+SCRIPT_CIBLE=/usr/local/sbin/si-labops-reseau
+UNIT=/etc/systemd/system/si-labops-reseau.service
+TIMER=/etc/systemd/system/si-labops-reseau.timer
+UNIT2=/etc/systemd/system/si-labops-reseau-repose.service
+ENV_FILE=/etc/si-ia/labops-reseau.env
+CH_FWD=LABOPS-FWD
+CH_IN=LABOPS-INPUT
+
+SUDO=""; [ "$(id -u)" -eq 0 ] || SUDO="sudo -n"
+say() { printf '%s\n' "$*"; }
+if [ "$MODE" != simuler ] && [ "$(id -u)" -ne 0 ] && ! sudo -n true 2>/dev/null; then
+  echo "Il faut root (ou sudo -n) pour --$MODE." >&2; exit 1
+fi
+# en mode poser/retirer (service) on est root ; en simulation on n'ecrit jamais
+SIMUL=0; [ "$MODE" = simuler ] && SIMUL=1
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Detection de labops-net et des autres bridges docker (LECTURE SEULE)
+# ---------------------------------------------------------------------------------------------------------------------
+IFACE=""; SUBNETS=""; AUTRES_BR=""; INCONNU=0
+FMT='{{.Name}}|{{.Id}}|{{range .IPAM.Config}}{{.Subnet}},{{end}}|{{index .Options "com.docker.network.bridge.name"}}'
+
+nom_bridge() { # $1 id  $2 option bridge.name
+  # 09/12/2026 (demande de l’administrateur) : un gabarit Go sans l'option bridge.name renvoie le littéral « <no value> » (pas vide) → repli br-<id>
+  if [ -n "$2" ] && [ "$2" != "<no value>" ]; then printf '%s' "$2"; else printf 'br-%s' "${1:0:12}"; fi
+}
+
+detecter() {
+  local ligne n id sn opt br
+  if ! ligne=$($SUDO docker network inspect "$RESEAU" -f "$FMT" 2>/dev/null); then
+    ligne=""
+  fi
+  if [ -z "$ligne" ] && [ -z "${LABOPS_IFACE:-}" ]; then
+    INCONNU=1
+    return 0
+  fi
+  if [ -n "$ligne" ]; then
+    IFS='|' read -r n id sn opt <<<"$ligne"
+    IFACE=$(nom_bridge "$id" "$opt"); SUBNETS="$sn"
+  fi
+  [ -n "${LABOPS_IFACE:-}" ] && IFACE="$LABOPS_IFACE"
+  [ -n "${LABOPS_SUBNET:-}" ] && SUBNETS="$LABOPS_SUBNET"
+  # autres reseaux docker de type bridge (noms personnalises compris) : refus explicite en plus des jokers br-+ / docker0
+  local nid
+  for nid in $($SUDO docker network ls --filter driver=bridge -q 2>/dev/null || true); do
+    ligne=$($SUDO docker network inspect "$nid" -f "$FMT" 2>/dev/null || true); [ -n "$ligne" ] || continue
+    IFS='|' read -r n id sn opt <<<"$ligne"
+    [ "$n" = "$RESEAU" ] && continue
+    br=$(nom_bridge "$id" "$opt")
+    [ "$br" = "$IFACE" ] && continue
+    case "$br" in br-*|docker0) continue ;; esac   # deja couverts par les jokers
+    AUTRES_BR="$AUTRES_BR $br"
+  done
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Primitives iptables : en simulation on AFFICHE, sinon on execute (idempotent : -C avant -A, chaines propres videes/remplies)
+# ---------------------------------------------------------------------------------------------------------------------
+FAMILLES=(iptables)
+command -v ip6tables >/dev/null 2>&1 && FAMILLES+=(ip6tables)
+
+ipt() { # $1 famille, puis arguments iptables
+  local f="$1"; shift
+  if [ "$SIMUL" = 1 ]; then say "  $f -w $*"; else "$f" -w "$@"; fi
+}
+une_fois() { # ajoute la regle seulement si absente
+  local f="$1" ch="$2"; shift 2
+  if [ "$SIMUL" = 1 ]; then say "  $f -w -A $ch $*   (si absente : -C)"; return; fi
+  "$f" -w -C "$ch" "$@" 2>/dev/null || "$f" -w -A "$ch" "$@"
+}
+chaine_propre() { # cree la chaine si absente, la vide (remplie ensuite : idempotent)
+  local f="$1" ch="$2"
+  if [ "$SIMUL" = 1 ]; then say "  $f -w -N $ch   (si absente)"; say "  $f -w -F $ch"; return; fi
+  "$f" -w -N "$ch" 2>/dev/null || true
+  "$f" -w -F "$ch"
+}
+chaine_existe() { "$1" -w -S "$2" >/dev/null 2>&1; }
+
+regles_famille() { # $1 famille
+  local f="$1" p proto port b r
+  # --- chaine FORWARD (DOCKER-USER) : seulement si DOCKER-USER existe pour cette famille
+  if [ "$SIMUL" = 1 ] || chaine_existe "$f" DOCKER-USER; then
+    chaine_propre "$f" "$CH_FWD"
+    une_fois "$f" "$CH_FWD" -i "$IFACE" -o "$IFACE" -j RETURN
+    for b in $AUTRES_BR; do une_fois "$f" "$CH_FWD" -i "$IFACE" -o "$b" -j DROP; done
+    une_fois "$f" "$CH_FWD" -i "$IFACE" -o docker0 -j DROP
+    une_fois "$f" "$CH_FWD" -i "$IFACE" -o 'br-+' -j DROP
+    if [ "$BLOQUER_LAN" = 1 ] && [ "$f" = iptables ]; then
+      for r in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10; do
+        for p in ${SUBNETS//,/ }; do
+          case "$p" in *:*) continue ;; esac
+          une_fois "$f" "$CH_FWD" -i "$IFACE" -s "$p" -d "$r" -m comment --comment labops-lan -j DROP
+        done
+      done
+    fi
+    une_fois "$f" "$CH_FWD" -i "$IFACE" -j RETURN
+    # saut depuis DOCKER-USER, en tete (avant le RETURN final de Docker) ; limite a l'interface labops
+    if [ "$SIMUL" = 1 ]; then say "  $f -w -I DOCKER-USER 1 -i $IFACE -j $CH_FWD   (si absente : -C)"
+    else "$f" -w -C DOCKER-USER -i "$IFACE" -j "$CH_FWD" 2>/dev/null || "$f" -w -I DOCKER-USER 1 -i "$IFACE" -j "$CH_FWD"; fi
+  else
+    say "  ($f : pas de chaine DOCKER-USER, FORWARD ignore pour cette famille)"
+  fi
+  # --- chaine INPUT : acces a l'hote
+  chaine_propre "$f" "$CH_IN"
+  une_fois "$f" "$CH_IN" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+  for p in $HOTE_AUTORISE; do
+    proto=${p%%:*}; port=${p##*:}
+    une_fois "$f" "$CH_IN" -i "$IFACE" -p "$proto" --dport "$port" -j ACCEPT
+  done
+  une_fois "$f" "$CH_IN" -p tcp -j REJECT --reject-with tcp-reset
+  une_fois "$f" "$CH_IN" -j REJECT
+  if [ "$SIMUL" = 1 ]; then say "  $f -w -I INPUT 1 -i $IFACE -j $CH_IN   (si absente : -C)"
+  else "$f" -w -C INPUT -i "$IFACE" -j "$CH_IN" 2>/dev/null || "$f" -w -I INPUT 1 -i "$IFACE" -j "$CH_IN"; fi
+}
+
+retirer_regles() { # retire TOUS les sauts vers nos chaines, puis les chaines (ne touche a aucune autre regle)
+  local f ch ligne r
+  for f in "${FAMILLES[@]}"; do
+    for ch in INPUT DOCKER-USER; do
+      chaine_existe "$f" "$ch" || continue
+      while ligne=$("$f" -w -S "$ch" 2>/dev/null | grep -E -- "-j ($CH_IN|$CH_FWD)\$" | head -1) && [ -n "$ligne" ]; do
+        read -ra r <<<"${ligne/#-A/-D}"
+        "$f" -w "${r[@]}"
+      done
+    done
+    for ch in "$CH_IN" "$CH_FWD"; do
+      if chaine_existe "$f" "$ch"; then "$f" -w -F "$ch"; "$f" -w -X "$ch"; fi
+    done
+  done
+}
+
+afficher_plan() {
+  say "== Reseau cible =="
+  if [ "$INCONNU" = 1 ]; then
+    say "  ATTENTION : reseau docker '$RESEAU' introuvable (ou docker inaccessible en lecture) : interface inconnue."
+    say "  Les regles ci-dessous utilisent un nom de substitution ; en --appliquer le script refuse sans reseau."
+    IFACE="br-XXXXXXXXXXXX"
+  fi
+  say "  reseau docker : $RESEAU   interface : $IFACE   sous-reseau(x) : ${SUBNETS:-?}"
+  say "  autres bridges nommes explicitement refuses :${AUTRES_BR:- (aucun : br-+ et docker0 par jokers)}"
+  say "  ports hote autorises depuis labops : ${HOTE_AUTORISE:-(aucun)}   |   blocage LAN prive : $BLOQUER_LAN"
+}
+
+# ---------------------------------------------------------------------------------------------------------------------
+poser() { # idempotent ; sort sans erreur si le reseau n'existe pas encore (service au boot)
+  detecter
+  if [ "$INCONNU" = 1 ]; then say "reseau '$RESEAU' absent : rien a poser (le minuteur reessaiera)"; return 0; fi
+  local f ok=1
+  for f in "${FAMILLES[@]}"; do
+    chaine_existe "$f" "$CH_IN" && "$f" -w -C INPUT -i "$IFACE" -j "$CH_IN" 2>/dev/null || { ok=0; break; }
+    if chaine_existe "$f" DOCKER-USER; then
+      { chaine_existe "$f" "$CH_FWD" && "$f" -w -C DOCKER-USER -i "$IFACE" -j "$CH_FWD" 2>/dev/null; } || { ok=0; break; }
+    fi
+  done
+  if [ "$ok" = 1 ]; then say "regles deja en place sur $IFACE"; return 0; fi
+  retirer_regles                         # interface changee (reseau recree) : on repart propre
+  for f in "${FAMILLES[@]}"; do regles_famille "$f"; done
+  say "regles posees sur $IFACE ($RESEAU)"
+}
+
+sauvegarder() {
+  local horo dossier man; horo=$(date +%Y%m%d-%H%M%S); dossier="$SAUV_RACINE/$horo"; man=$(mktemp)
+  $SUDO mkdir -p "$dossier"; $SUDO chmod 700 "$SAUV_RACINE" "$dossier"
+  for f in "${FAMILLES[@]}"; do
+    $SUDO sh -c "${f}-save > '$dossier/${f}-save.avant'"
+  done
+  $SUDO docker network inspect "$RESEAU" 2>/dev/null | $SUDO tee "$dossier/docker-network-$RESEAU.json" >/dev/null || true
+  for c in "$SCRIPT_CIBLE" "$UNIT" "$UNIT2" "$TIMER" "$ENV_FILE"; do
+    if $SUDO test -e "$c"; then $SUDO mkdir -p "$dossier/avant$(dirname "$c")"; $SUDO cp -p "$c" "$dossier/avant$c"; echo "PRESENT $c" >> "$man"
+    else echo "ABSENT $c" >> "$man"; fi
+  done
+  $SUDO install -m 0600 "$man" "$dossier/manifeste.txt"; rm -f "$man"
+  say "Sauvegarde : $dossier (iptables-save avant, inspection du reseau, manifeste)"
+  SAUV_DOSSIER="$dossier"
+}
+
+ecrire_unites() {
+  local tmp; tmp=$(mktemp)
+  # fichier d'environnement : seulement les reglages non secrets (pas d'identifiants)
+  { echo "# 09/12/2026 (demande de l’administrateur) - reglages du durcissement reseau labops (non secret)"
+    echo "LABOPS_RESEAU=$RESEAU"
+    echo "LABOPS_HOTE_AUTORISE=\"$HOTE_AUTORISE\""
+    echo "LABOPS_BLOQUER_LAN=$BLOQUER_LAN"; } > "$tmp"
+  $SUDO install -d -m 0755 /etc/si-ia
+  $SUDO install -m 0644 -o root -g root "$tmp" "$ENV_FILE"
+  $SUDO install -m 0755 -o root -g root "$0" "$SCRIPT_CIBLE"
+  cat > "$tmp" <<UNITEOF
+[Unit]
+Description=Durcissement reseau de l'atelier labops (DOCKER-USER + INPUT, regles limitees au bridge labops-net)
+After=docker.service network.target
+Wants=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=-$ENV_FILE
+ExecStart=$SCRIPT_CIBLE --poser
+ExecStop=$SCRIPT_CIBLE --retirer
+
+[Install]
+WantedBy=multi-user.target
+UNITEOF
+  $SUDO install -m 0644 -o root -g root "$tmp" "$UNIT"
+  cat > "$tmp" <<REPOSEEOF
+[Unit]
+Description=Re-pose idempotente du durcissement reseau labops (sans effet si deja en place)
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-$ENV_FILE
+ExecStart=$SCRIPT_CIBLE --poser
+REPOSEEOF
+  $SUDO install -m 0644 -o root -g root "$tmp" "$UNIT2"
+  cat > "$tmp" <<TIMEREOF
+[Unit]
+Description=Re-pose idempotente du durcissement reseau labops (reseau cree ou recree apres le boot)
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Unit=si-labops-reseau-repose.service
+
+[Install]
+WantedBy=timers.target
+TIMEREOF
+  $SUDO install -m 0644 -o root -g root "$tmp" "$TIMER"
+  rm -f "$tmp"
+}
+
+appliquer() {
+  detecter
+  afficher_plan
+  if [ "$INCONNU" = 1 ]; then say "Refus : reseau '$RESEAU' introuvable. Rien n'a ete modifie." >&2; exit 1; fi
+  command -v iptables >/dev/null || { say "iptables absent" >&2; exit 1; }
+  $SUDO iptables -w -S DOCKER-USER >/dev/null 2>&1 || { say "Chaine DOCKER-USER absente : docker n'est pas demarre ?" >&2; exit 1; }
+  say; say "== Etat actuel de DOCKER-USER (lecture) =="; $SUDO iptables -w -S DOCKER-USER | sed 's/^/  /'
+  sauvegarder
+  ecrire_unites
+  SIMUL=0
+  $SUDO systemctl daemon-reload
+  $SUDO systemctl enable si-labops-reseau.service si-labops-reseau.timer
+  $SUDO systemctl restart si-labops-reseau.service      # ExecStart = --poser (idempotent)
+  $SUDO systemctl start si-labops-reseau.timer
+  say; say "== Controle =="
+  for f in "${FAMILLES[@]}"; do
+    say "-- $f"; $SUDO "$f" -w -S "$CH_FWD" 2>/dev/null | sed 's/^/  /' || true; $SUDO "$f" -w -S "$CH_IN" | sed 's/^/  /'
+    $SUDO "$f" -w -S DOCKER-USER | sed 's/^/  /'
+  done
+  $SUDO systemctl is-active si-labops-reseau.service
+  say "Tests manuels suggeres (conteneur d'atelier existant, ex. labops-xxx) :"
+  say "  docker exec labops-xxx wget -T3 -qO- http://<IP-hote>:3000   -> doit ECHOUER (refuse)"
+  say "  docker exec labops-xxx wget -T3 -qO- https://example.org      -> doit REUSSIR (exterieur)"
+  say "  docker ps / curl http://127.0.0.1:3000 depuis l'hote         -> inchange (prod)"
+  say "Retour arriere : $0 --retour   (sauvegarde : $SAUV_DOSSIER)"
+}
+
+retour() {
+  say "== Retour arriere =="
+  $SUDO systemctl disable --now si-labops-reseau.timer 2>/dev/null || true
+  $SUDO systemctl disable si-labops-reseau.service 2>/dev/null || true
+  if [ -x "$SCRIPT_CIBLE" ]; then $SUDO "$SCRIPT_CIBLE" --retirer
+  else $SUDO bash "$0" --retirer; fi
+  $SUDO systemctl stop si-labops-reseau.service 2>/dev/null || true
+  $SUDO rm -f "$UNIT" "$UNIT2" "$TIMER" "$ENV_FILE" "$SCRIPT_CIBLE"
+  $SUDO systemctl daemon-reload
+  for f in "${FAMILLES[@]}"; do say "-- $f DOCKER-USER apres retour :"; $SUDO "$f" -w -S DOCKER-USER 2>/dev/null | sed 's/^/  /' || true; done
+  say "Regles et service retires. La sauvegarde ($SAUV_RACINE) est conservee (iptables-save de reference)."
+}
+
+case "$MODE" in
+  simuler)
+    detecter; afficher_plan
+    say; say "== Regles qui seraient posees (RIEN n'est execute) =="
+    for f in "${FAMILLES[@]}"; do say "-- famille $f"; regles_famille "$f"; done
+    say; say "== Persistance qui serait installee =="
+    say "  $SCRIPT_CIBLE (copie de ce script), $ENV_FILE (reglages non secrets)"
+    say "  $UNIT   : oneshot After=docker.service, PartOf=docker.service, ExecStart=--poser / ExecStop=--retirer"
+    say "  $UNIT2 + $TIMER : OnBootSec=2min, toutes les 5 min (--poser idempotent : sans effet si deja en place)"
+    say "  sauvegarde : $SAUV_RACINE/<horodatage>/ (iptables-save avant, inspection du reseau, manifeste)"
+    say; say "Simulation terminee : rien n'a ete ecrit. Relancer avec --appliquer apres go de l’administrateur." ;;
+  appliquer) appliquer ;;
+  retour) retour ;;
+  poser) poser ;;
+  retirer) retirer_regles; say "regles LABOPS retirees" ;;
+esac

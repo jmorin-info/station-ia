@@ -1,0 +1,13 @@
+# Pare-feu des bacs à sable (réseau Docker si-bacs) : étapes 64/69, bacs/si-bacs, docs/terminal.md §7.
+# Lancé AVANT Docker au démarrage (les règles existent avant que les conteneurs redémarrent), puis par si-bacs.timer
+# (dérive : UFW rechargé, tunnel remonté, adresses changées) et par si-bacs-arret.path (kill switch de si-agent).
+[Unit]
+Description=SI-IA pare-feu des bacs à sable (si-bacs)
+Before=docker.service
+After=network-pre.target
+Wants=network-pre.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/si-bacs verifier
+[Install]
+WantedBy=docker.service multi-user.target

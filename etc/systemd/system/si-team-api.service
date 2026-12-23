@@ -1,0 +1,26 @@
+[Unit]
+Description=SI-IA cellule SI : API locale 127.0.0.1:8091 (Open WebUI, interface de gestion)
+After=network.target ollama.service docker.service
+[Service]
+Type=simple
+User=utilisateur
+Group=si-ia
+UMask=0007
+ExecStart=/usr/local/bin/si-team serve
+Restart=on-failure
+RestartSec=10
+Nice=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/si-kb/80_MEMOIRE_OPERATIONNELLE /srv/si-kb/99_ADMIN
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+[Install]
+WantedBy=multi-user.target

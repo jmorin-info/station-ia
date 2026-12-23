@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block entete %}<meta http-equiv="refresh" content="60">{% endblock %}
+{% block titre %}Tableau de bord{% endblock %}
+{% block contenu %}
+<h1>Tableau de bord</h1>
+<div class="grille">
+  <section class="carte">
+    <h2>Ollama</h2>
+    {% if ollama.version %}
+      <p class="ok">Version {{ ollama.version }} — {{ ollama.nb }} modèles installés</p>
+      <ul>{% for m in ollama.charges %}<li>{{ m.name }} : {{ "%.1f"|format((m.size_vram or 0) / 1e9) }} Go VRAM / {{ "%.1f"|format((m.size or 0) / 1e9) }} Go</li>{% else %}<li>aucun modèle chargé</li>{% endfor %}</ul>
+    {% else %}<p class="ko">Ollama ne répond pas</p>{% endif %}
+  </section>
+  <section class="carte">
+    <h2>Qdrant (index)</h2>
+    {% if qdrant.points is not none %}<p class="ok">{{ qdrant.points }} fragments — état {{ qdrant.statut }}</p>
+    {% else %}<p class="ko">Qdrant ne répond pas ou collection absente (si-ingest)</p>{% endif %}
+    {% if ingest %}<p>Dernière indexation : {{ ingest.date }} — {{ ingest.fichiers_traites }} fichiers, {{ ingest.fragments }} fragments, {{ ingest.secrets_expurges }} secrets expurgés, {{ ingest.duree_s }} s</p>
+    {% else %}<p>Aucune indexation enregistrée.</p>{% endif %}
+  </section>
+  <section class="carte">
+    <h2>À traiter</h2>
+    <ul>
+      <li><a href="/decisions">{{ compteurs.attente }} dossier(s) en attente de décision</a> sur {{ compteurs.dossiers }}</li>
+      <li><a href="/propositions">{{ compteurs.propositions }} proposition(s) documentaire(s)</a></li>
+      <li><a href="/depot">{{ compteurs.depot }} fichier(s) dans la boîte de dépôt</a></li>
+    </ul>
+  </section>
+  <section class="carte">
+    <h2>Cellule SI</h2>
+    {% if team.ok %}<p class="ok">API active — modèles {{ team.etat.modeles.rapide }} / {{ team.etat.modeles.profond }} ; {{ team.etat.parallele_llm }} appels LLM simultanés max</p>
+    {% else %}<p class="ko">API de la cellule indisponible (systemctl status si-team-api)</p>{% endif %}
+  </section>
+</div>
+{% if team.ok %}
+<section class="carte">
+  <h2>Minuteurs et services</h2>
+  <table>
+    <tr><th>Unité</th><th>État</th><th>Dernier</th><th>Prochain</th><th>Résultat</th></tr>
+    {% for t in team.etat.timers %}
+    <tr><td>{{ t.unite }}</td><td>{{ t.etat }}</td><td>{{ t.dernier }}</td><td>{{ t.prochain }}</td>
+      <td class="{{ 'ok' if t.resultat == 'success' else 'ko' }}">{{ t.resultat }}{% if t.code and t.code != '0' %} (code {{ t.code }}){% endif %}</td></tr>
+    {% endfor %}
+    {% for t in team.etat.services %}
+    <tr><td>{{ t.unite }}</td><td class="{{ 'ok' if t.etat == 'active' else 'ko' }}">{{ t.etat }}</td><td></td><td></td><td>{{ t.resultat }}</td></tr>
+    {% endfor %}
+  </table>
+</section>
+<section class="carte">
+  <h2>Dernières collectes (dépôts dans 10_BRUT)</h2>
+  <table>
+    <tr><th>Famille</th><th>Dernier dépôt</th><th>Nombre</th></tr>
+    {% for d in team.etat.depots %}<tr><td>{{ d.famille }}</td><td>{{ d.dernier }}</td><td>{{ d.nombre }}</td></tr>
+    {% else %}<tr><td colspan="3">Aucun dépôt.</td></tr>{% endfor %}
+  </table>
+</section>
+{% endif %}
+{% endblock %}

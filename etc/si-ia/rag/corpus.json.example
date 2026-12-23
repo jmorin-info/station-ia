@@ -1,0 +1,53 @@
+{
+  "_commentaire": "09/12/2026 (demande de l’administrateur). Corpus du RAG si-rag. Racines relatives a /srv/si-kb (jamais en dehors). diffusion_defaut : local (prudence) ou cloud-ok ; un front-matter « diffusion: » du fichier prime ; « restreint » = jamais indexe.",
+  "corpus": [
+    {
+      "nom": "depot-rag",
+      "racines": [
+        "rag/depot"
+      ],
+      "extensions": [
+        ".md",
+        ".txt",
+        ".pdf",
+        ".docx",
+        ".pptx",
+        ".odt"
+      ],
+      "convertir": true,
+      "diffusion_defaut": "local",
+      "taille_max_mo": 50,
+      "actif": true
+    },
+    {
+      "nom": "kb-md-ab",
+      "_commentaire": "Test A/B (si-eval) du decoupage par titres vs si_kb : INACTIF par defaut (si_kb couvre deja ces .md).",
+      "racines": [
+        "30_DOCUMENTATION",
+        "20_NORMALISE"
+      ],
+      "extensions": [
+        ".md"
+      ],
+      "convertir": false,
+      "diffusion_defaut": "local",
+      "taille_max_mo": 5,
+      "actif": false
+    },
+    {
+      "nom": "ingestion",
+      "_commentaire": "09/12/2026 (demande de l’administrateur). Corpus des documents deposes via si-ingestion. INACTIF a dessein : si-rag-ingest n'y touche jamais (sinon il verrait ces points comme orphelins) ; declare ici seulement pour que rag_corpus les compte.",
+      "racines": [
+        "rag/ingestion"
+      ],
+      "extensions": [
+        ".md",
+        ".txt"
+      ],
+      "convertir": false,
+      "diffusion_defaut": "local",
+      "taille_max_mo": 50,
+      "actif": false
+    }
+  ]
+}

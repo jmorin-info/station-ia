@@ -1,0 +1,11 @@
+version: 1
+credential: cred://si-api-exemple-ad-admin
+domaines:
+- entreprise.example
+reseaux:
+- 192.0.2.0/24
+- 198.18.0.0/16
+- 198.19.0.0/16
+port: 5985
+auth: kerberos
+chiffrement: always

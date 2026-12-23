@@ -1,0 +1,42 @@
+{
+  "_commentaire": "09/12/2026 (demande de l’administrateur). Configuration globale de si-planif. Seules les cles a changer sont necessaires (fusion avec les valeurs par defaut du script). Mail DESACTIVE par defaut : a activer apres go de l’administrateur.",
+  "api": "http://127.0.0.1:8091",
+  "jeton_fichier": "/etc/si-ia/team/api.token",
+  "dossier_taches": "/etc/si-ia/planif/taches.d",
+  "dossier_sortie": "/srv/si-kb/99_ADMIN/planif",
+  "racines_lecture": [
+    "/srv/si-kb",
+    "/srv/si-app/observabilite"
+  ],
+  "cloud_ok_autorise": false,
+  "essaim_max": 8,
+  "contexte_max_car": 10000,
+  "retention_fichiers": 90,
+  "pointe": {
+    "actif": true,
+    "jours": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "de": "07:30",
+    "a": "19:00",
+    "action": "attendre"
+  },
+  "attente_max_s": 14400,
+  "gpu": {
+    "verifier": true,
+    "occupation_max_pct": 50,
+    "attente_max_s": 3600
+  },
+  "mail": {
+    "actif": false,
+    "serveur": "smtp.entreprise.example",
+    "port": 25,
+    "expediteur": "ia-locale@entreprise.example",
+    "destinataire": "informatique@entreprise.example",
+    "max_car": 20000
+  }
+}

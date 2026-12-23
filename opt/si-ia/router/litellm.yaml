@@ -1,0 +1,109 @@
+# Routeur de modèles SI-IA (LiteLLM proxy, 127.0.0.1:4000) – GABARIT rendu par l'étape 80 dans
+# /usr/local/lib/si-ia/router/litellm.yaml (copie root). Ne contient AUCUN secret : la clé maître et la clé
+# Anthropic sont lues dans l'environnement du service (os.environ/…), fichiers hors dépôt.
+# Marqueurs remplacés : @RAPIDE@ @PROFOND@ @EMBED@ @CODE@ @VISION@ @THINK_RAPIDE@ @THINK_REFLEXION@ @CLAUDE_MODELE@
+# @PRIX_E@ @PRIX_S@ ; les blocs « claude », « code », « vision » (entre « >>> x » et « <<< x ») sont supprimés si
+# ROUTER_CLAUDE != yes, LLM_MODEL_CODE vide, LLM_MODEL_VISION vide.
+# Niveaux (docs/intelligence.md §3) : si-rapide → si-reflexion (même modèle chargé, think=high) → si-profond
+# (rechargement ~11 s) ; si-code ; si-vision ; si-auto = choix automatique (crochet si_auto.py, kb/niveaux.py).
+model_list:
+  - model_name: si-rapide                 # si-assistant (gpt-oss:20b), 100 % GPU, raisonnement bref
+    litellm_params:
+      model: ollama_chat/@RAPIDE@
+      api_base: http://127.0.0.1:11434
+      think: @THINK_RAPIDE@                 # gpt-oss : low (low/medium/high) ; autres modèles : false
+      timeout: 1800
+    model_info: {mode: chat, input_cost_per_token: 0, output_cost_per_token: 0}
+  - model_name: si-reflexion              # MÊME modèle chargé que si-rapide : raisonnement long, aucun rechargement
+    litellm_params:
+      model: ollama_chat/@RAPIDE@
+      api_base: http://127.0.0.1:11434
+      think: @THINK_REFLEXION@              # gpt-oss : high (2 000 à 7 000 jetons de raisonnement) ; autres : true
+      timeout: 3600
+    model_info: {mode: chat, input_cost_per_token: 0, output_cost_per_token: 0}
+  - model_name: si-auto                   # choix automatique : réécrit par le crochet si_auto (sinon = si-rapide)
+    litellm_params:
+      model: ollama_chat/@RAPIDE@
+      api_base: http://127.0.0.1:11434
+      think: @THINK_RAPIDE@
+      timeout: 3600
+    model_info: {mode: chat, input_cost_per_token: 0, output_cost_per_token: 0}
+  - model_name: si-profond                # qwen3.5:35b-a3b (MoE) : ne cohabite pas avec si-assistant (≈ 11 s)
+    litellm_params:
+      model: ollama_chat/@PROFOND@
+      api_base: http://127.0.0.1:11434
+      timeout: 3600
+    model_info: {mode: chat, input_cost_per_token: 0, output_cost_per_token: 0}
+  - model_name: si-embed                  # bge-m3
+    litellm_params:
+      model: ollama/@EMBED@
+      api_base: http://127.0.0.1:11434
+    model_info: {mode: embedding, input_cost_per_token: 0}
+  # >>> code
+  - model_name: si-code                   # qwen3-coder:30b : génération / correction de code (rechargement)
+    litellm_params:
+      model: ollama_chat/@CODE@
+      api_base: http://127.0.0.1:11434
+      timeout: 1800
+    model_info: {mode: chat, input_cost_per_token: 0, output_cost_per_token: 0}
+  # <<< code
+  # >>> vision
+  - model_name: si-vision                 # qwen3-vl:8b : images, captures, schémas (rechargement)
+    litellm_params:
+      model: ollama_chat/@VISION@
+      api_base: http://127.0.0.1:11434
+      think: false                          # réponse directe (le raisonnement visuel double la latence)
+      timeout: 1800
+    model_info: {mode: chat, input_cost_per_token: 0, output_cost_per_token: 0, supports_vision: true}
+  # <<< vision
+  # >>> claude
+  - model_name: claude                    # API Anthropic : cloud-ok expurgé SEULEMENT (si_garde_claude), budget mensuel
+    litellm_params:
+      model: anthropic/@CLAUDE_MODELE@
+      api_key: os.environ/SI_CLAUDE_CLE   # nom non standard : la route « pass-through » /anthropic ne la trouve pas
+      timeout: 600
+      num_retries: 1
+    model_info: {mode: chat, input_cost_per_token: @PRIX_E@, output_cost_per_token: @PRIX_S@}
+  # <<< claude
+
+  # 09/12/2026 (demande de l’administrateur) chantier modèles
+  - model_name: si-agent                  # modèle agent (appel d'outils) : alias ciblé par si_auto (AUTO_AGENT=outils)
+    litellm_params:
+      model: ollama_chat/si-agent
+      api_base: http://127.0.0.1:11434
+      think: false
+      timeout: 3600
+    model_info: {mode: chat, input_cost_per_token: 0, output_cost_per_token: 0}
+
+  # 15/12/2026 (demande de l’administrateur) Qwen4-35B-A3B (Ollama >= 0.40.21) : MoE vision+outils+raisonnement, ~33 tok/s (55 % CPU)
+  - model_name: si-qwen4
+    litellm_params:
+      model: ollama_chat/qwen4:35b-a3b
+      api_base: http://127.0.0.1:11434
+      timeout: 3600
+    model_info: {mode: chat, input_cost_per_token: 0, output_cost_per_token: 0, supports_vision: true}
+
+router_settings:
+  num_retries: 1
+  timeout: 3600
+  # replis locaux ; claude (cloud) -> si-profond puis si-rapide (09/12/2026, demande de l’administrateur) ; AUCUN repli local -> claude
+  fallbacks:
+    - {"si-qwen4": ["si-profond"]}
+    - {"si-profond": ["si-reflexion"]}
+    - {"si-reflexion": ["si-rapide"]}
+    - {"si-code": ["si-reflexion"]}
+    - {"si-agent": ["si-rapide"]}
+    - {"si-auto": ["si-rapide"]}
+    # >>> claude
+    - {"claude": ["si-profond", "si-rapide"]}
+    # <<< claude
+
+litellm_settings:
+  drop_params: true                       # paramètres non pris en charge par un fournisseur : ignorés
+  request_timeout: 3600
+  turn_off_message_logging: true          # aucun contenu de message dans les journaux de LiteLLM
+  # garde : filtre cloud-ok + expurgation + budget + journal ; auto : choix du niveau pour « si-auto » (même dossier)
+  callbacks: ["si_garde_claude.garde", "si_auto.auto"]
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY

@@ -1,0 +1,30 @@
+[Unit]
+Description=SI-IA récepteur d'alertes Alertmanager (127.0.0.1:9099 → alertes si-sante, bureau, courriel/ntfy optionnels)
+After=network.target
+
+[Service]
+Type=simple
+Environment=SUP_RECEPTEUR_PORT=9099
+ExecStart=/usr/bin/python3 -I /usr/local/lib/si-ia/ops/si-alertes.py
+Restart=on-failure
+RestartSec=10
+SyslogIdentifier=si-alertes
+Slice=si-fond.slice
+# root nécessaire : dossier /var/lib/si-ia/sante (root 750) et notify-send via runuser vers la session du compte SI
+UMask=0027
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/si-ia/sante -/var/spool/postfix/maildrop
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target

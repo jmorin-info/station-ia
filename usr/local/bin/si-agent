@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# si-agent attente | voir <id> | journal [--verifier] | rapport | selftest ; avec sudo : valider | refuser | arret |
+# reprise | seance ouvrir|fermer|etat | totp-init <validateur>   (docs/agent.md)
+export PYTHONDONTWRITEBYTECODE=1
+exec /usr/bin/python3 -I /usr/local/lib/si-ia/si_agent.py "$@"

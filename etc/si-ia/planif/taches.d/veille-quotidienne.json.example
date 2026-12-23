@@ -1,0 +1,28 @@
+{
+  "nom": "veille-quotidienne",
+  "description": "Veille quotidienne : nouveautes du corpus RAG (depot-rag)",
+  "actif": true,
+  "planification": "*-*-* 05:45:00",
+  "mode": "unique",
+  "role": "analyste",
+  "diffusion": "local",
+  "prompt": "Resume les nouveautes du corpus ci-dessous (documents ajoutes ou modifies depuis 24 h) : 1) liste des documents avec une phrase chacun, 2) points importants pour le SI d'Exemple Corp, 3) documents a lire en priorite. Si aucun document n'est liste, reponds seulement « Aucune nouveaute ».",
+  "sources": [
+    {
+      "type": "kb_nouveautes",
+      "dossier": "/srv/si-kb/rag/depot",
+      "depuis_h": 24,
+      "ext": [
+        ".md",
+        ".txt"
+      ],
+      "max_fichiers": 15,
+      "max_car_fichier": 1500
+    }
+  ],
+  "sortie": {
+    "fichier": true,
+    "mail": false,
+    "sujet": "Veille quotidienne du corpus RAG"
+  }
+}

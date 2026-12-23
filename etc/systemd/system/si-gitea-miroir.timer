@@ -1,0 +1,8 @@
+[Unit]
+Description=SI-IA miroir 40_CONFIGURATIONS/EXPURGE vers Gitea si-kb/configurations (quotidien)
+[Timer]
+OnCalendar=*-*-* 06:20:00
+RandomizedDelaySec=5min
+Persistent=true
+[Install]
+WantedBy=timers.target

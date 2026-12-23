@@ -1,0 +1,86 @@
+# Tests unitaires des règles (promtool test rules) : scénario de l'incident du 24/10 et règles à jointure.
+# docker run --rm --network none -v "$PWD/ops/supervision":/s:ro --entrypoint promtool prom/prometheus:v3.5.0 test rules /s/tests-regles/si-ia-test.yml
+rule_files: [../regles/si-ia.yml]
+evaluation_interval: 30s
+tests:
+  - interval: 30s
+    input_series:
+      # carte présente puis tombée du bus à t = 5 min
+      - series: 'si_gpu_present{job="station"}'
+        values: '1x9 0x10'
+      - series: 'si_noyau_amdgpu_erreurs_total{job="station",type="perte_bus",pci="0000:03:00.0"}'
+        values: '0x9 3x10'
+      - series: 'si_noyau_amdgpu_erreurs_total{job="station",type="delai",pci="0000:03:00.0"}'
+        values: '0x9 2x10'
+      - series: 'si_ollama_disponible{job="station"}'
+        values: '1x11 0x10'
+      - series: 'si_metriques_horodatage_secondes{job="station"}'
+        values: '0+30x9 270x10'
+      # modèle toléré sur CPU / modèle non toléré
+      - series: 'si_ollama_modele_vram_ratio{job="station",modele="qwen3.5:35b-a3b"}'
+        values: '0.6x20'
+      - series: 'si_ollama_modele_cpu_tolere{job="station",modele="qwen3.5:35b-a3b"}'
+        values: '1x20'
+      - series: 'si_ollama_modele_vram_ratio{job="station",modele="si-assistant:latest"}'
+        values: '0.9x20'
+      # service activé arrêté / service désactivé arrêté
+      - series: 'si_service_actif{job="station",unite="si-mcpo.service"}'
+        values: '0x30'
+      - series: 'si_service_attendu{job="station",unite="si-mcpo.service"}'
+        values: '1x30'
+      - series: 'si_service_actif{job="station",unite="si-rerank.service"}'
+        values: '0x30'
+      - series: 'si_service_attendu{job="station",unite="si-rerank.service"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: GPUAbsent
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: GPUAbsent
+        exp_alerts:
+          - exp_labels: { severite: critique, job: station }
+            exp_annotations:
+              resume: "Carte RX 7900 GRE absente ou illisible"
+              description: "La carte dédiée ne répond plus dans sysfs (mem_info_vram_total illisible ou < 4 Go) : Ollama ne peut plus utiliser le GPU."
+              action: "journalctl -k -b | grep -i amdgpu ; lspci -s 03:00.0 ; si « device lost from bus » : sauvegarder le travail en cours puis redémarrer la station (aucune récupération à chaud fiable)."
+      - eval_time: 6m
+        alertname: GPUPerteBusPCIe
+        exp_alerts:
+          - exp_labels: { severite: critique, job: station, type: perte_bus, pci: "0000:03:00.0" }
+            exp_annotations:
+              resume: "amdgpu 0000:03:00.0 : carte tombée du bus PCIe"
+              description: "Le noyau a journalisé « device lost from bus » (3 message(s) depuis le démarrage). Ollama et le bureau risquent de se figer."
+              action: "Redémarrer la station. Vérifier ensuite /proc/cmdline (pcie_aspm=off amdgpu.runpm=0 amdgpu.ppfeaturemask=0xfff73fff), l'alimentation PCIe (câbles 8 broches), le BIOS (PCIe Gen4 forcé), puis noter l'incident."
+      - eval_time: 9m
+        alertname: OllamaInjoignable
+        exp_alerts:
+          - exp_labels: { severite: critique, job: station }
+            exp_annotations:
+              resume: "Ollama ne répond plus"
+              description: "L'API Ollama 127.0.0.1:11434 ne répond pas depuis 2 min (service arrêté, bloqué ou GPU perdu)."
+              action: "systemctl status ollama ; journalctl -u ollama -n 50 ; vérifier l'alerte GPUAbsent"
+      - eval_time: 11m
+        alertname: CollecteurMetriquesFige
+        exp_alerts:
+          - exp_labels: { severite: critique, job: station }
+            exp_annotations:
+              resume: "si-metriques ne met plus à jour les métriques"
+              description: "Dernière collecte il y a 6m 30s. Cause fréquente : lecture sysfs du GPU bloquée après une perte de la carte ; toutes les autres valeurs si_* sont figées."
+              action: "systemctl status si-metriques.service ; journalctl -k -b | grep -i amdgpu"
+      - eval_time: 8m
+        alertname: ModeleSurCPU
+        exp_alerts:
+          - exp_labels: { severite: avertissement, job: station, modele: "si-assistant:latest" }
+            exp_annotations:
+              resume: "si-assistant:latest tourne partiellement sur CPU (90% en VRAM)"
+              description: "Débordement CPU : génération 5 à 10× plus lente. Modèles tolérés : SANTE_CPU_TOLERE (défaut : LLM_MODEL_ALT)."
+              action: "ollama ps ; réduire LLM_CTX ou OLLAMA_NUM_PARALLEL ; libérer la VRAM"
+      - eval_time: 12m
+        alertname: ServiceSIArrete
+        exp_alerts:
+          - exp_labels: { severite: avertissement, job: station, unite: si-mcpo.service }
+            exp_annotations:
+              resume: "si-mcpo.service activé mais arrêté depuis 10 min"
+              description: "Service activé au démarrage mais inactif (si-sante n'a pas réussi à le relancer, ou unité hors de sa liste : tailscaled, si-mcpo…)."
+              action: "systemctl status si-mcpo.service ; journalctl -u si-mcpo.service -n 50"

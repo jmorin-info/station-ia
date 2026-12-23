@@ -1,0 +1,18 @@
+[Unit]
+Description=SI-AUTO livraison persistante des résultats dans Open WebUI
+After=docker.service si-agent.service
+
+[Service]
+Type=simple
+User=root
+UMask=0077
+ExecStart=/usr/bin/python3 -I /usr/local/lib/si-ia/execution/notifications.py demon
+Restart=on-failure
+RestartSec=10
+MemoryMax=512M
+CPUQuota=100%
+Nice=10
+Slice=si-fond.slice
+
+[Install]
+WantedBy=multi-user.target

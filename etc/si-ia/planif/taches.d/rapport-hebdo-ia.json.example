@@ -1,0 +1,46 @@
+{
+  "nom": "rapport-hebdo-ia",
+  "description": "Rapport hebdomadaire d'etat de l'environnement IA",
+  "actif": true,
+  "planification": "Sun *-*-* 03:00:00",
+  "mode": "unique",
+  "role": "analyste",
+  "lourd": true,
+  "diffusion": "local",
+  "prompt": "Redige un rapport hebdomadaire d'etat de l'environnement IA locale a partir des donnees ci-dessous : 1) synthese en 5 lignes, 2) volumes d'usage (appels, local/cloud, echecs, appelants), 3) services en echec ou anormaux, 4) points d'attention et recommandations (a decider par un humain, rien n'est execute). Cite les chiffres exacts fournis ; n'extrapole pas.",
+  "sources": [
+    {
+      "type": "fichier",
+      "chemin": "/srv/si-app/observabilite/index.html",
+      "max_car": 4500
+    },
+    {
+      "type": "jsonl_stats",
+      "chemin": "/srv/si-kb/99_ADMIN/router/journal.jsonl",
+      "depuis_h": 168,
+      "champs": [
+        "alias",
+        "resultat",
+        "appelant"
+      ]
+    },
+    {
+      "type": "jsonl_stats",
+      "chemin": "/srv/si-kb/99_ADMIN/journal-mcp.jsonl",
+      "depuis_h": 168,
+      "champs": [
+        "outil",
+        "client",
+        "ok"
+      ]
+    },
+    {
+      "type": "systemd_etat"
+    }
+  ],
+  "sortie": {
+    "fichier": true,
+    "mail": true,
+    "sujet": "Etat hebdomadaire de l'environnement IA"
+  }
+}

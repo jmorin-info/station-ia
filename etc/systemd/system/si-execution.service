@@ -1,0 +1,38 @@
+# Moteur d'exécution polyvalent : plan fichiers + journal (docs/execution.md). Installé par orchestration/installer.sh.
+[Unit]
+Description=si-execution : espaces de fichiers et journal du moteur d'exécution d'Open WebUI (127.0.0.1:8106)
+After=network.target
+
+[Service]
+Type=simple
+User=utilisateur
+Group=si-ia
+UMask=0007
+LoadCredential=jeton:/etc/si-ia/execution/jeton
+Environment=EXEC_JETON_FICHIER=%d/jeton EXEC_ECOUTE=127.0.0.1:8106 SI_ROOT=/srv/si-kb PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -I /opt/si-ia/kb/si_execution.py serve
+Restart=on-failure
+RestartSec=5
+# Durcissement : lecture seule partout sauf les trois espaces inscriptibles ; réseau local seulement
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ReadWritePaths=/srv/si-kb/99_ADMIN/execution /srv/si-kb/99_ADMIN/production /srv/si-app/terminal/echange
+InaccessiblePaths=-/srv/si-kb/95_RESTREINT -/srv/si-kb/90_SECRETS -/etc/si-ia/agent -/etc/si-ia/jupyter -/etc/si-ia/terminal
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+CapabilityBoundingSet=
+MemoryMax=1G
+
+[Install]
+WantedBy=multi-user.target

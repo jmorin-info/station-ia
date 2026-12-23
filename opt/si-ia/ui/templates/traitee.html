@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block titre %}Proposition traitée{% endblock %}
+{% block contenu %}
+<h1>Proposition {{ 'validée' if action == 'validee' else 'rejetée' }}</h1>
+<p>{{ rel }} → archivée dans <code>{{ archive }}</code> (décision journalisée).</p>
+{% if action == 'validee' %}
+<section class="carte">
+  <h2>Application dans la documentation (geste humain, sur la station)</h2>
+  <p>Relire une dernière fois, retirer <code>statut</code>, <code>genere_par</code> et <code>a_verifier</code> du front-matter, puis :</p>
+  <pre class="doc">install -m 664 -g si-ia '{{ racine }}/{{ archive }}' '{{ racine }}/{{ cible }}'</pre>
+  <p class="note">Quand le Gitea de la station sera en place (intégrations §3.1), la validation ouvrira une merge request à la place.</p>
+</section>
+{% endif %}
+<p><a href="/propositions">Retour aux propositions</a></p>
+{% endblock %}

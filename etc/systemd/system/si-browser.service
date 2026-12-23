@@ -1,0 +1,36 @@
+[Unit]
+Description=SI-IA sessions Chromium pour Open WebUI (non root, localhost authentifié)
+After=network-online.target
+
+[Service]
+User=utilisateur
+Group=si-ia
+UMask=0007
+RuntimeDirectory=si-browser
+RuntimeDirectoryMode=0700
+StateDirectory=si-browser
+StateDirectoryMode=0700
+LoadCredential=jeton:/etc/si-ia/execution/jeton
+Environment=HOME=/var/lib/si-browser PLAYWRIGHT_BROWSERS_PATH=/opt/si-ia/browser-bin
+Environment=XDG_RUNTIME_DIR=/run/si-browser WAYLAND_DISPLAY=wayland-0
+# Seul le socket Wayland est exposé ; HOME utilisateur et autres sockets restent protégés.
+BindReadOnlyPaths=-/run/user/1000/wayland-0:/run/si-browser/wayland-0
+ExecStart=/opt/si-ia/venv-browser/bin/python /usr/local/lib/si-ia/execution/navigateur.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/srv/si-kb/99_ADMIN/production/echange
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+MemoryHigh=3G
+MemoryMax=4G
+CPUQuota=400%
+TasksMax=512
+Slice=si-interactif.slice
+
+[Install]
+WantedBy=multi-user.target

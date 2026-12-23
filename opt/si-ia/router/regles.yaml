@@ -1,0 +1,57 @@
+# Règles de routage par type de tâche (common.routage(tache, diffusion)), copiées UNE fois dans
+# /etc/si-ia/router/regles.yaml (modifiable par le groupe si-ia, jamais écrasé par l'étape 80).
+# Alias du routeur LiteLLM 127.0.0.1:4000 (docs/intelligence.md §3) :
+#   si-rapide    si-assistant (gpt-oss:20b), think=low      — défaut, ~89 tok/s, toujours en VRAM
+#   si-reflexion si-assistant (gpt-oss:20b), think=high     — même modèle chargé : raisonnement long, AUCUN rechargement
+#   si-profond   qwen3.5:35b-a3b                            — ~56 tok/s, rechargement ~11 s (et ~4 à 11 s pour revenir)
+#   si-code      qwen3-coder:30b                            — production de code (rechargement)
+#   si-vision    qwen3-vl:8b                                — images (rechargement)
+#   si-auto      choix automatique parmi les cinq ci-dessus (router/si_auto.py)
+#   si-embed     bge-m3 ; claude (API Anthropic, OPTIONNEL : ROUTER_CLAUDE=yes, données cloud-ok seulement).
+# Garde-fou : « claude » n'est renvoyé que si ROUTER_CLAUDE=yes ET diffusion == cloud-ok, sinon le repli local de la
+# tâche (« replis ») ou, à défaut, « repli_local ».
+defaut: si-rapide
+repli_local: si-reflexion
+replis:
+  code: si-code
+  conception: si-reflexion
+  redaction_finale: si-profond
+taches:
+  # volume, rapidité, appels en boucle (Claude via MCP, recherche) : modèle rapide
+  resume: si-rapide
+  extraction: si-rapide
+  recherche: si-rapide
+  reformulation: si-rapide
+  classement: si-rapide
+  tri_alertes: si-rapide
+  chat: si-rapide
+  etat_du_si: si-rapide
+  # raisonnement (cause, comparaison, plan, contradiction, risques) : réflexion, même modèle, sans rechargement
+  analyse: si-reflexion
+  diagnostic: si-reflexion
+  cause_racine: si-reflexion
+  comparaison: si-reflexion
+  planification: si-reflexion
+  contradiction: si-reflexion
+  risques: si-reflexion
+  reflexion: si-reflexion
+  # rédaction longue multi-sources : profond (le rechargement de ~11 s est amorti sur une longue génération)
+  synthese: si-profond
+  conformite: si-profond
+  fiche_actif: si-profond
+  profond: si-profond
+  # spécialisés (modèles configurés dans LLM_MODEL_CODE / LLM_MODEL_VISION)
+  generation_code: si-code
+  vision: si-vision
+  # choix automatique selon la difficulté (heuristiques kb/niveaux.py)
+  auto: si-auto
+  # vecteurs
+  embeddings: si-embed
+  # conception / code / rédaction finale sur données cloud-ok : Claude si activé, sinon repli local (« replis »)
+  conception: claude
+  code: claude
+  redaction_finale: claude
+  # données personnelles, journaux bruts, audits détaillés : TOUJOURS local, quelle que soit la diffusion
+  donnees_personnelles: si-profond
+  journaux: si-rapide
+  audit_detaille: si-profond

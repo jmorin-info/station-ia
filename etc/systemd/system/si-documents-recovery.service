@@ -1,0 +1,11 @@
+[Unit]
+Description=SI-AUTO : récupération des rédactions interrompues
+After=docker.service si-agent.service ollama.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/lib/si-ia/execution/document_recovery.py
+TimeoutStartSec=10min
+UMask=0077
+PrivateTmp=yes

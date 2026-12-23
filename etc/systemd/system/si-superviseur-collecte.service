@@ -1,0 +1,35 @@
+# 10/12/2026 (demande de l’administrateur) - pose par installer-superviseur.sh (lot D).
+# Collecteur du superviseur si-ia : produit /var/lib/si-ia/superviseur/etat.json. LECTURE SEULE.
+[Unit]
+Description=SI-IA superviseur : collecte de l'etat (GPU, agents, services, timers, mcpo, disque) - lecture seule
+Documentation=file:///opt/si-ia/kb/si_superviseur_collecte.py
+After=network.target
+
+[Service]
+Type=oneshot
+# root JUSTIFIE : lecture des sessions Codex (/var/lib/si-ia/codex-local, root only) et de journalctl des unites.
+# Aucune action sur le SI : uniquement des lectures (API ollama GET, systemctl is-active/show/list-timers,
+# ss, curl GET local mcpo, journalctl lecture, ls/stat). Confinement dur ci-dessous : n'ecrit que son etat + la page.
+# Le collecteur ecrit /var/lib/si-ia/superviseur/etat.json (chemin par defaut, option --base) ; la page le lit
+# via un lien symbolique /srv/si-app/superviseur/etat.json pose par l'installeur. Pas d'option --sortie/--page.
+ExecStart=/usr/bin/python3 -I /opt/si-ia/kb/si_superviseur_collecte.py
+SyslogIdentifier=si-superviseur-collecte
+Slice=si-fond.slice
+Nice=15
+IOSchedulingClass=idle
+CPUSchedulingPolicy=idle
+TimeoutStartSec=25
+MemoryMax=192M
+UMask=0027
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/si-ia/superviseur /srv/si-app/superviseur
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+# AF_NETLINK requis pour ss ; AF_INET/AF_INET6 pour les sondes GET locales (ollama, mcpo, si-team).
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+LockPersonality=yes

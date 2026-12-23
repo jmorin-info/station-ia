@@ -1,0 +1,13 @@
+# 09/12/2026 (demande de l’administrateur)  Installe DESACTIVE. Identique a : si-planif timer revue-iso27001-mensuelle
+[Unit]
+Description=SI-IA planif : Revue mensuelle de controles ISO 27001 (perimetre IA locale)
+
+[Timer]
+OnCalendar=*-*-01 02:30:00
+Unit=si-planif@revue-iso27001-mensuelle.service
+Persistent=true
+RandomizedDelaySec=0
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

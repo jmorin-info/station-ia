@@ -1,0 +1,10 @@
+[Unit]
+Description=Lancement quotidien de si-models-sync (03:40, apres l'auto-ingestion RAG de 03:20)
+
+[Timer]
+OnCalendar=*-*-* 03:40:00
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

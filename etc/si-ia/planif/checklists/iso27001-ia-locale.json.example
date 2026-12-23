@@ -1,0 +1,109 @@
+{
+  "_commentaire": "09/12/2026 (demande de l’administrateur). Checklist de la revue mensuelle. Un element = une tache de l'essaim (6 elements, 1 lot). Ajouter un element = ajouter un objet ; les sources sont en lecture seule dans les racines autorisees. Dossiers 99_ADMIN/conformite et ecarts constates sur la station le 09/12/2026.",
+  "elements": [
+    {
+      "id": "A.8.15",
+      "controle": "Journalisation",
+      "question": "Les appels aux outils et au routeur sont-ils journalises de facon continue (volume, echecs, appelants) ?",
+      "sources": [
+        {
+          "type": "jsonl_stats",
+          "chemin": "/srv/si-kb/99_ADMIN/journal-mcp.jsonl",
+          "depuis_h": 720,
+          "champs": [
+            "outil",
+            "client",
+            "ok"
+          ]
+        },
+        {
+          "type": "jsonl_stats",
+          "chemin": "/srv/si-kb/99_ADMIN/router/journal.jsonl",
+          "depuis_h": 720,
+          "champs": [
+            "alias",
+            "resultat"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "A.8.16",
+      "controle": "Activites de surveillance",
+      "question": "Le tableau de bord d'observabilite est-il genere et les services en echec sont-ils identifies ?",
+      "sources": [
+        {
+          "type": "fichier",
+          "chemin": "/srv/si-app/observabilite/index.html",
+          "max_car": 3500
+        },
+        {
+          "type": "systemd_etat"
+        }
+      ]
+    },
+    {
+      "id": "A.5.23",
+      "controle": "Securite des services cloud",
+      "question": "L'usage du cloud par l'IA locale reste-t-il exceptionnel et maitrise (part cloud, appelants) ?",
+      "sources": [
+        {
+          "type": "jsonl_stats",
+          "chemin": "/srv/si-kb/99_ADMIN/router/journal.jsonl",
+          "depuis_h": 720,
+          "champs": [
+            "alias",
+            "appelant"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "A.5.36",
+      "controle": "Conformite aux politiques et normes",
+      "question": "Quels documents de conformite ont ete produits ou mis a jour ce mois-ci et quels ecarts sont signales ?",
+      "sources": [
+        {
+          "type": "kb_nouveautes",
+          "dossier": "/srv/si-kb/99_ADMIN/conformite",
+          "depuis_h": 720,
+          "max_fichiers": 8,
+          "max_car_fichier": 1200
+        },
+        {
+          "type": "kb_nouveautes",
+          "dossier": "/srv/si-kb/99_ADMIN/ecarts",
+          "depuis_h": 720,
+          "max_fichiers": 8,
+          "max_car_fichier": 1200
+        }
+      ]
+    },
+    {
+      "id": "A.8.9",
+      "controle": "Gestion de la configuration",
+      "question": "Des derives de configuration ont-elles ete detectees ce mois-ci ?",
+      "sources": [
+        {
+          "type": "kb_nouveautes",
+          "dossier": "/srv/si-kb/99_ADMIN/ecarts",
+          "depuis_h": 720,
+          "max_fichiers": 10,
+          "max_car_fichier": 1000
+        }
+      ]
+    },
+    {
+      "id": "A.8.13",
+      "controle": "Sauvegarde des informations",
+      "question": "Les sauvegardes et exports de la base de connaissances sont-ils recents ?",
+      "sources": [
+        {
+          "type": "liste_dossier",
+          "dossier": "/srv/si-kb/99_ADMIN/collectes",
+          "max": 30
+        }
+      ]
+    }
+  ]
+}

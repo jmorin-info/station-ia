@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# 09/12/2026 (demande de l’administrateur)  Serveur MCP si-scan (analyse defensive de scans existants, stdio).
+exec "/opt/si-ia/venv/bin/python" "/opt/si-ia/kb/si_mcp_scan.py" "$@"

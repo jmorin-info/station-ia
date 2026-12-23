@@ -1,0 +1,13 @@
+# 09/12/2026 (demande de l’administrateur)  Installe DESACTIVE. Identique a : si-planif timer rapport-hebdo-ia
+[Unit]
+Description=SI-IA planif : Rapport hebdomadaire d'etat de l'environnement IA
+
+[Timer]
+OnCalendar=Sun *-*-* 03:00:00
+Unit=si-planif@rapport-hebdo-ia.service
+Persistent=true
+RandomizedDelaySec=0
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

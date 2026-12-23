@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# si-projet — lanceur de la CLI (09/12/2026, demande de l’administrateur). Installé dans /usr/local/bin/si-projet.
+exec /usr/bin/python3 /usr/local/lib/si-projet/si_projet.py "$@"

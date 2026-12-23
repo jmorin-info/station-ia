@@ -1,0 +1,33 @@
+# 10/12/2026 (demande de l’administrateur) - pose par installer-superviseur.sh (lot D).
+# Surveillance proactive : lit etat.json, applique les regles, notifie au CHANGEMENT. LECTURE SEULE (aucune action corrective).
+[Unit]
+Description=SI-IA superviseur : surveillance proactive (alertes) - lecture seule, courriel au changement
+Documentation=file:///opt/si-ia/kb/si_superviseur_alertes.py
+After=network.target si-superviseur-collecte.service
+
+[Service]
+Type=oneshot
+# SIMULATION PAR DEFAUT : l'ExecStart ci-dessous N'A PAS --envoyer -> aucun courriel n'est emis (journal + etat anti-spam seuls).
+# Envoi reel (sur go de l’administrateur) : ajouter --envoyer a la fin de l'ExecStart (reutilise le relais mail de si-audit-resume),
+# ou utiliser installer-superviseur.sh --envoi-reel / --simulation. Verifier d'abord le nom exact du drapeau du lot C.
+# --sans-mail = traitement REEL (anti-spam + alertes-actives.json pour la page) SANS courriel. Fonctionnel, zero mail.
+# Envoi reel du courriel (go de l’administrateur) : installer-superviseur.sh --envoi-reel (remplace --sans-mail par --envoyer).
+ExecStart=/usr/bin/python3 -I /opt/si-ia/kb/si_superviseur_alertes.py --etat-json /var/lib/si-ia/superviseur/etat.json --envoyer
+SyslogIdentifier=si-superviseur-alertes
+Slice=si-fond.slice
+Nice=15
+TimeoutStartSec=50
+MemoryMax=128M
+UMask=0027
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/si-ia/superviseur
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+# AF_INET/AF_INET6 requis pour le relais SMTP (envoi reel) ; AF_UNIX pour journald.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes

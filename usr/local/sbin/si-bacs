@@ -1,0 +1,323 @@
+#!/usr/bin/env bash
+# si-bacs – pare-feu du réseau Docker « si-bacs » (bacs à sable : terminal isolé de l'étape 69, Jupyter du Code
+# Interpreter de l'étape 64). Installé en /usr/local/sbin/si-bacs par les étapes 64/69 (bacs/installer.sh).
+#
+# Politique (docs/terminal.md §7, docs/production.md §4.4) :
+#   - Internet : autorisé par conteneur (TERMINAL_INTERNET / JUPYTER_INTERNET), nouvelles connexions journalisées
+#     (préfixe « SI-BACS-NET », débit limité) ;
+#   - réseaux internes BACS_INTERNES (LAN, réseaux EXEMPLE par le tunnel strongSwan) : autorisés par conteneur
+#     (TERMINAL_RESEAU_INTERNE / JUPYTER_RESEAU_INTERNE), CHAQUE nouvelle connexion journalisée (« SI-BACS-INT »,
+#     débit limité), coupés immédiatement (connexions établies comprises) quand le kill switch de si-agent est actif
+#     (/etc/si-ia/agent/ARRET ou /var/lib/si-agent/ARRET : si-bacs-arret.path) ;
+#   - TOUJOURS bloqués : l'hôte lui-même (toutes ses adresses, passerelle du pont, host-gateway → chaîne mangle INPUT,
+#     avant UFW), les ports publiés par Docker (DNAT), les autres réseaux Docker de la station, Tailscale
+#     (100.64.0.0/10, tailscale0), 169.254.0.0/16, multicast, IPv6 ; les échanges entre conteneurs du pont ;
+#   - réseaux du tunnel (BACS_TUNNEL_RESEAUX) : SNAT vers l'adresse virtuelle du tunnel (src des routes de la table
+#     BACS_TUNNEL_TABLE, 220 = strongSwan) pour que les politiques xfrm s'appliquent ; tunnel absent = refus (aucune
+#     fuite en clair vers la passerelle du LAN) ;
+#   - limites : connexions simultanées et nouvelles connexions par seconde par conteneur, débit (tc) du pont.
+#
+# Mécanisme : iptables (Docker 29 « FirewallBackend iptables », iptables-nft) ; chaînes propres SI-BACS* remplacées
+# ATOMIQUEMENT (iptables-restore --noflush) et sauts en tête de DOCKER-USER, mangle INPUT et nat POSTROUTING.
+# Le masquage Docker est désactivé sur ce réseau (enable_ip_masquerade=false) : la NAT est faite ici, dans l'ordre.
+#
+# Usage : si-bacs plan            règles calculées, sans rien appliquer (aucun droit requis)
+#         si-bacs appliquer       applique (root) ; si-bacs verifier : réapplique seulement si l'état a dérivé (timer)
+#         si-bacs reseau          crée / contrôle le réseau Docker si-bacs
+#         si-bacs etat            sauts, compteurs, kill switch, tunnel
+#         si-bacs resume [date]   résumé des connexions journalisées (défaut : hier) → BACS_JOURNAL_DIR
+#         si-bacs retirer         retire règles, limite de débit et réseau (s'il n'a plus de conteneur)
+# Variables : /etc/si-ia/si-ia.env (SI_BACS_ENV pour un autre fichier). Tests à blanc : bacs/tests/test-regles.sh.
+set -Eeuo pipefail
+export LC_ALL=C
+
+ENVF="${SI_BACS_ENV:-/etc/si-ia/si-ia.env}"
+# shellcheck disable=SC1090
+[[ -r "$ENVF" ]] && source "$ENVF"
+
+RESEAU="${BACS_RESEAU:-172.29.0.0/24}"
+PASSERELLE="${BACS_PASSERELLE:-172.29.0.1}"
+PONT="${BACS_PONT:-si-bacs}"                       # nom du réseau Docker ET de l'interface pont
+IP_TERMINAL="${BACS_IP_TERMINAL:-172.29.0.10}"
+IP_JUPYTER="${BACS_IP_JUPYTER:-172.29.0.20}"
+INTERNES="${BACS_INTERNES:-10.0.0.0/8 172.16.0.0/12 192.168.0.0/16}"
+BLOQUES="${BACS_BLOQUES:-100.64.0.0/10 169.254.0.0/16 127.0.0.0/8 0.0.0.0/8 224.0.0.0/4 240.0.0.0/4}"
+TUNNEL_TABLE="${BACS_TUNNEL_TABLE:-220}"
+TUNNEL_RESEAUX="${BACS_TUNNEL_RESEAUX:-192.0.2.0/24 198.18.0.0/16 198.19.0.0/16}"
+TUNNEL_SOURCE="${BACS_TUNNEL_SOURCE:-auto}"         # auto = src des routes de la table du tunnel
+DEBIT="${BACS_DEBIT:-50mbit}"                      # vide = pas de limite de débit
+CONN_MAX="${BACS_CONNEXIONS_MAX:-200}"             # connexions simultanées par conteneur
+NOUV_S="${BACS_NOUVELLES_PAR_S:-20}"               # nouvelles connexions par seconde par conteneur (rafale ×5)
+JOURNAL_DIR="${BACS_JOURNAL_DIR:-/srv/si-kb/99_ADMIN/acces-distant/bacs}"
+ARRETS="${SI_BACS_ARRETS:-/etc/si-ia/agent/ARRET:/var/lib/si-agent/ARRET}"
+ETAT_DIR="${SI_BACS_ETAT:-/run/si-bacs}"
+SANS_DOCKER="${SI_BACS_SANS_DOCKER:-}"            # tests (espace de noms réseau privé) : ni Docker, ni journal système
+
+# drapeaux par conteneur (absent = non)
+oui() { [[ "${1:-no}" == yes ]]; }
+T_NET="${TERMINAL_INTERNET:-no}"; T_INT="${TERMINAL_RESEAU_INTERNE:-no}"
+J_NET="${JUPYTER_INTERNET:-no}";  J_INT="${JUPYTER_RESEAU_INTERNE:-no}"
+
+err() { printf 'si-bacs : %s\n' "$*" >&2; }
+die() { err "$*"; exit 1; }
+
+valide_cidr() { [[ "$1" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}(/[0-9]{1,2})?$ ]] || die "adresse/réseau invalide : « $1 »"; }
+for x in $RESEAU $PASSERELLE $IP_TERMINAL $IP_JUPYTER $INTERNES $BLOQUES $TUNNEL_RESEAUX; do valide_cidr "$x"; done
+[[ "$PONT" =~ ^[a-z][a-z0-9-]{1,14}$ ]] || die "BACS_PONT invalide (nom d'interface ≤ 15 caractères)"
+[[ "$CONN_MAX" =~ ^[0-9]+$ && "$NOUV_S" =~ ^[0-9]+$ ]] || die "BACS_CONNEXIONS_MAX / BACS_NOUVELLES_PAR_S : entiers"
+[[ -z "$DEBIT" || "$DEBIT" =~ ^[0-9]+(kbit|mbit|gbit)$ ]] || die "BACS_DEBIT invalide (ex. 50mbit, vide = sans limite)"
+
+kill_switch() { local p IFS=:; for p in $ARRETS; do [[ -e "$p" ]] && return 0; done; return 1; }
+
+# Adresses IPv4 propres de l'hôte (toutes interfaces) + BACS_HOTE_IPS ; tests : SI_BACS_TEST_HOTE_IPS
+hote_ips() {
+  if [[ -n "${SI_BACS_TEST_HOTE_IPS+x}" ]]; then echo "$SI_BACS_TEST_HOTE_IPS"; return; fi
+  { ip -4 -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1; echo "${BACS_HOTE_IPS:-}"; } | tr ' ' '\n' | grep -v '^$' | sort -u | tr '\n' ' '
+}
+# Sous-réseaux des autres ponts Docker de la station (docker0, br-*, si-*) ; tests : SI_BACS_TEST_STATION
+station_reseaux() {
+  if [[ -n "${SI_BACS_TEST_STATION+x}" ]]; then echo "$SI_BACS_TEST_STATION"; return; fi
+  { ip -4 -o route show proto kernel 2>/dev/null | awk -v p="$PONT" '$3 ~ /^(docker0|br-.*|si-.*)$/ && $3 != p {print $1}'
+    echo "172.17.0.0/16 ${BACS_RESEAUX_STATION:-}"; } | tr ' ' '\n' | grep -v '^$' | sort -u | tr '\n' ' '
+}
+# Paires « réseau=source » du tunnel : route de la table TUNNEL_TABLE avec « src » ; tests : SI_BACS_TEST_TUNNEL
+tunnel_paires() {
+  if [[ -n "${SI_BACS_TEST_TUNNEL+x}" ]]; then echo "$SI_BACS_TEST_TUNNEL"; return; fi
+  local n s
+  for n in $TUNNEL_RESEAUX; do
+    if [[ "$TUNNEL_SOURCE" != auto ]]; then s="$TUNNEL_SOURCE"
+    else s="$(ip -4 route show table "$TUNNEL_TABLE" 2>/dev/null | awk -v n="$n" '$1 == n { for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1) }' | head -1)"; fi
+    [[ -n "$s" ]] && printf '%s=%s ' "$n" "$s"
+  done
+}
+
+lim() { echo "-m limit --limit $1 --limit-burst $2"; }
+log() { echo "-j LOG --log-level 6 --log-prefix \"$1 \""; }   # préfixe ≤ 29 caractères
+
+# Jeu de règles complet (format iptables-restore, sans flush des tables)
+charge() {
+  local h n s src ks=0 paires
+  kill_switch && ks=1
+  paires="$(tunnel_paires)"
+  echo "# si-bacs $(date -Is) kill_switch=$ks terminal(internet=$T_NET interne=$T_INT) jupyter(internet=$J_NET interne=$J_INT)"
+  echo "*filter"
+  for c in SI-BACS SI-BACS-ENTREE SI-BACS-SRC-TERMINAL SI-BACS-SRC-JUPYTER SI-BACS-INTERNE SI-BACS-INTERNET SI-BACS-REFUS SI-BACS-COUPURE; do
+    echo ":$c - [0:0]"
+  done
+  # --- sortie des conteneurs (DOCKER-USER -i PONT)
+  if (( ks )); then   # kill switch : avant l'acceptation des connexions établies → coupure immédiate
+    for n in $INTERNES; do echo "-A SI-BACS -d $n -j SI-BACS-COUPURE"; done
+  fi
+  echo "-A SI-BACS -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
+  echo "-A SI-BACS -m conntrack --ctstate INVALID -j DROP"
+  echo "-A SI-BACS ! -s $RESEAU -j SI-BACS-REFUS"
+  echo "-A SI-BACS -o $PONT -j SI-BACS-REFUS"                                   # entre conteneurs du pont
+  echo "-A SI-BACS -m conntrack --ctstate DNAT -j SI-BACS-REFUS"                # ports publiés de la station
+  for i in tailscale0 docker0 br-+ si-+ veth+; do echo "-A SI-BACS -o $i -j SI-BACS-REFUS"; done
+  for n in $BLOQUES $(station_reseaux); do echo "-A SI-BACS -d $n -j SI-BACS-REFUS"; done
+  for h in $(hote_ips); do echo "-A SI-BACS -d $h/32 -j SI-BACS-REFUS"; done
+  echo "-A SI-BACS -p tcp -m conntrack --ctstate NEW -m connlimit --connlimit-above $CONN_MAX --connlimit-mask 32 --connlimit-saddr -j REJECT --reject-with tcp-reset"
+  echo "-A SI-BACS -m conntrack --ctstate NEW -m hashlimit --hashlimit-above $NOUV_S/sec --hashlimit-burst $((NOUV_S * 5)) --hashlimit-mode srcip --hashlimit-name si-bacs -j DROP"
+  echo "-A SI-BACS -s $IP_TERMINAL/32 -j SI-BACS-SRC-TERMINAL"
+  echo "-A SI-BACS -s $IP_JUPYTER/32 -j SI-BACS-SRC-JUPYTER"
+  echo "-A SI-BACS -j SI-BACS-REFUS"                                            # toute autre adresse du pont
+  # --- politique par conteneur
+  for src in TERMINAL:$T_NET:$T_INT JUPYTER:$J_NET:$J_INT; do
+    IFS=: read -r nom net int <<<"$src"
+    for n in $INTERNES; do
+      if oui "$int"; then echo "-A SI-BACS-SRC-$nom -d $n -j SI-BACS-INTERNE"; else echo "-A SI-BACS-SRC-$nom -d $n -j SI-BACS-REFUS"; fi
+    done
+    if oui "$net"; then echo "-A SI-BACS-SRC-$nom -j SI-BACS-INTERNET"; else echo "-A SI-BACS-SRC-$nom -j SI-BACS-REFUS"; fi
+  done
+  # --- réseaux internes : tunnel obligatoire pour ses réseaux, journal de CHAQUE nouvelle connexion
+  for n in $TUNNEL_RESEAUX; do
+    [[ " $paires" == *" $n="* ]] || echo "-A SI-BACS-INTERNE -d $n -j SI-BACS-REFUS"   # tunnel absent : pas de clair
+  done
+  echo "-A SI-BACS-INTERNE $(lim 20/sec 200) $(log SI-BACS-INT)"
+  echo "-A SI-BACS-INTERNE -j ACCEPT"
+  echo "-A SI-BACS-INTERNET $(lim 30/min 60) $(log SI-BACS-NET)"
+  echo "-A SI-BACS-INTERNET -j ACCEPT"
+  echo "-A SI-BACS-REFUS $(lim 10/min 20) $(log SI-BACS-REFUS)"
+  echo "-A SI-BACS-REFUS -p tcp -j REJECT --reject-with tcp-reset"
+  echo "-A SI-BACS-REFUS -j REJECT --reject-with icmp-admin-prohibited"
+  echo "-A SI-BACS-COUPURE $(lim 10/min 20) $(log SI-BACS-COUPURE)"
+  echo "-A SI-BACS-COUPURE -j DROP"
+  # --- entrée vers les conteneurs (DOCKER-USER -o PONT) : réponses seulement
+  if (( ks )); then for n in $INTERNES; do echo "-A SI-BACS-ENTREE -s $n -j DROP"; done; fi
+  echo "-A SI-BACS-ENTREE -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
+  echo "-A SI-BACS-ENTREE $(lim 10/min 20) $(log SI-BACS-ENTREE)"
+  echo "-A SI-BACS-ENTREE -j DROP"
+  echo "COMMIT"
+  # --- l'hôte lui-même (toutes ses adresses, passerelle, host-gateway) : mangle INPUT, AVANT les règles d'UFW
+  echo "*mangle"
+  echo ":SI-BACS-HOTE - [0:0]"
+  echo "-A SI-BACS-HOTE -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN"
+  echo "-A SI-BACS-HOTE $(lim 10/min 20) $(log SI-BACS-HOTE)"
+  echo "-A SI-BACS-HOTE -j DROP"
+  echo "COMMIT"
+  # --- NAT : SNAT vers l'adresse du tunnel pour ses réseaux, masquage pour le reste
+  echo "*nat"
+  echo ":SI-BACS-NAT - [0:0]"
+  echo "-A SI-BACS-NAT -o $PONT -j RETURN"
+  for p in $paires; do echo "-A SI-BACS-NAT -d ${p%%=*} -j SNAT --to-source ${p#*=}"; done
+  echo "-A SI-BACS-NAT -j MASQUERADE"
+  echo "COMMIT"
+}
+
+# Sauts (position 1) : table|chaîne|règle
+SAUTS=(
+  "filter|DOCKER-USER|-i $PONT -j SI-BACS"
+  "filter|DOCKER-USER|-o $PONT -j SI-BACS-ENTREE"
+  "mangle|INPUT|-i $PONT -j SI-BACS-HOTE"
+  "nat|POSTROUTING|-s $RESEAU -j SI-BACS-NAT"
+)
+# IPv6 : aucun trafic du pont (réseau sans IPv6 ; garde-fou contre les adresses de lien local)
+SAUTS6=( "mangle|INPUT|-i $PONT -j DROP" "mangle|FORWARD|-i $PONT -j DROP" "mangle|FORWARD|-o $PONT -j DROP" )
+
+saut_en_tete() {  # saut_en_tete <iptables|ip6tables> <table> <chaîne> <règle> : exactement une fois, en tête
+  local cmd="$1" t="$2" c="$3" r="$4" premier
+  premier="$("$cmd" -w -t "$t" -S "$c" 2>/dev/null | sed -n 2p)"
+  [[ "$premier" == "-A $c $r" ]] && [[ "$("$cmd" -w -t "$t" -S "$c" | grep -cxF -- "-A $c $r")" == 1 ]] && return 0
+  # shellcheck disable=SC2086
+  while "$cmd" -w -t "$t" -D "$c" $r 2>/dev/null; do :; done
+  # shellcheck disable=SC2086
+  "$cmd" -w -t "$t" -I "$c" 1 $r
+}
+
+controle_backend() {
+  command -v iptables >/dev/null || die "iptables absent"
+  [[ -n "$SANS_DOCKER" ]] && return 0
+  # au démarrage, si-bacs passe AVANT docker.service : ne pas réveiller docker.socket (attente circulaire)
+  systemctl is-active --quiet docker.service 2>/dev/null || return 0
+  local b; b="$(docker info --format '{{.FirewallBackend.Driver}}' 2>/dev/null || true)"
+  [[ -z "$b" || "$b" == iptables* ]] || die "Docker utilise le pare-feu « $b » : DOCKER-USER (iptables) absent — adapter si-bacs (docs/terminal.md §7)"
+}
+
+limiter_debit() {
+  command -v tc >/dev/null && ip link show "$PONT" >/dev/null 2>&1 || return 0
+  if [[ -z "$DEBIT" ]]; then
+    tc qdisc del dev "$PONT" root 2>/dev/null || true; tc qdisc del dev "$PONT" ingress 2>/dev/null || true; return 0
+  fi
+  local a; a="$(tc qdisc show dev "$PONT" 2>/dev/null)"
+  [[ "$a" == *"tbf"* && -f "$ETAT_DIR/debit" && "$(<"$ETAT_DIR/debit")" == "$DEBIT" && "$a" == *ingress* ]] && return 0
+  tc qdisc replace dev "$PONT" root tbf rate "$DEBIT" burst 256kb latency 400ms                       # vers les conteneurs
+  tc qdisc del dev "$PONT" ingress 2>/dev/null || true
+  tc qdisc add dev "$PONT" handle ffff: ingress                                                        # depuis les conteneurs
+  tc filter add dev "$PONT" parent ffff: protocol ip prio 1 u32 match u32 0 0 police rate "$DEBIT" burst 256k drop flowid :1
+  echo "$DEBIT" >"$ETAT_DIR/debit"
+}
+
+appliquer() {  # appliquer [--si-derive]
+  [[ $EUID == 0 ]] || die "root requis"
+  controle_backend
+  install -d -m 700 "$ETAT_DIR"
+  exec 9>"$ETAT_DIR/verrou"; flock -w 30 9 || die "verrou $ETAT_DIR/verrou"
+  local f sha
+  f="$(mktemp "$ETAT_DIR/charge.XXXXXX")"; charge >"$f"
+  sha="$(grep -v '^#' "$f" | sha256sum | cut -d' ' -f1)"
+  iptables -w -t filter -N DOCKER-USER 2>/dev/null || true      # créée par Docker ; utile si si-bacs passe avant lui
+  if [[ "${1:-}" != --si-derive || ! -f "$ETAT_DIR/charge.sha256" || "$(<"$ETAT_DIR/charge.sha256")" != "$sha" ]] \
+     || ! iptables -w -S SI-BACS >/dev/null 2>&1; then
+    iptables-restore -w --noflush <"$f" || { rm -f "$f"; die "iptables-restore a refusé le jeu de règles (si-bacs plan)"; }
+    echo "$sha" >"$ETAT_DIR/charge.sha256"
+    [[ -n "$SANS_DOCKER" ]] || logger -t si-bacs "règles appliquées ($(head -1 "$f" | cut -d' ' -f4-))"
+  fi
+  mv -f "$f" "$ETAT_DIR/charge.actuelle"
+  local s t c r
+  for s in "${SAUTS[@]}"; do IFS='|' read -r t c r <<<"$s"; saut_en_tete iptables "$t" "$c" "$r"; done
+  if command -v ip6tables >/dev/null; then
+    for s in "${SAUTS6[@]}"; do IFS='|' read -r t c r <<<"$s"; saut_en_tete ip6tables "$t" "$c" "$r" || err "ip6tables : $r non posé"; done
+  fi
+  limiter_debit || err "limite de débit non posée (tc)"
+}
+
+retirer() {
+  [[ $EUID == 0 ]] || die "root requis"
+  local s t c r
+  for s in "${SAUTS[@]}"; do IFS='|' read -r t c r <<<"$s"
+    # shellcheck disable=SC2086
+    while iptables -w -t "$t" -D "$c" $r 2>/dev/null; do :; done; done
+  for s in "${SAUTS6[@]}"; do IFS='|' read -r t c r <<<"$s"
+    # shellcheck disable=SC2086
+    while ip6tables -w -t "$t" -D "$c" $r 2>/dev/null; do :; done; done
+  for t in filter mangle nat; do
+    for c in $(iptables -w -t "$t" -S 2>/dev/null | awk '$1 == "-N" && $2 ~ /^SI-BACS/ {print $2}'); do iptables -w -t "$t" -F "$c"; done
+    for c in $(iptables -w -t "$t" -S 2>/dev/null | awk '$1 == "-N" && $2 ~ /^SI-BACS/ {print $2}'); do iptables -w -t "$t" -X "$c"; done
+  done
+  tc qdisc del dev "$PONT" root 2>/dev/null || true; tc qdisc del dev "$PONT" ingress 2>/dev/null || true
+  if [[ -z "$SANS_DOCKER" ]] && docker network inspect "$PONT" >/dev/null 2>&1; then
+    if [[ -n "$(docker network inspect "$PONT" --format '{{range .Containers}}{{.Name}} {{end}}')" ]]; then
+      err "réseau $PONT encore utilisé : conservé (conteneurs : $(docker network inspect "$PONT" --format '{{range .Containers}}{{.Name}} {{end}}'))"
+    else docker network rm "$PONT" >/dev/null && echo "réseau Docker $PONT supprimé"; fi
+  fi
+  rm -rf "$ETAT_DIR"
+  echo "règles si-bacs retirées"
+}
+
+reseau() {  # crée le réseau Docker (masquage Docker désactivé : NAT par si-bacs ; ICC désactivé ; sans IPv6)
+  if docker network inspect "$PONT" >/dev/null 2>&1; then
+    local i; i="$(docker network inspect "$PONT" --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}|{{index .Options "com.docker.network.bridge.name"}}|{{index .Options "com.docker.network.bridge.enable_ip_masquerade"}}|{{index .Options "com.docker.network.bridge.enable_icc"}}|{{.EnableIPv6}}')"
+    [[ "$i" == "$RESEAU|$PONT|false|false|false" ]] || die "réseau Docker $PONT existant mais différent ($i) : docker network rm $PONT (conteneurs arrêtés) puis relancer"
+    return 0
+  fi
+  ip -4 -o route show 2>/dev/null | awk '{print $1}' | grep -qxF "$RESEAU" && die "$RESEAU déjà routé sur l'hôte : choisir BACS_RESEAU"
+  docker network create --driver bridge --subnet "$RESEAU" --gateway "$PASSERELLE" --ipv6=false \
+    -o com.docker.network.bridge.name="$PONT" -o com.docker.network.bridge.enable_icc=false \
+    -o com.docker.network.bridge.enable_ip_masquerade=false --label si-ia.role=bacs "$PONT" >/dev/null
+  echo "réseau Docker $PONT créé ($RESEAU, pont $PONT, ICC et masquage Docker désactivés)"
+}
+
+etat() {
+  local s t c r ok=0
+  echo "kill switch : $(kill_switch && echo ACTIF || echo inactif) ; terminal internet=$T_NET interne=$T_INT ; jupyter internet=$J_NET interne=$J_INT"
+  echo "tunnel ($TUNNEL_TABLE) : $(tunnel_paires || true)"
+  for s in "${SAUTS[@]}"; do IFS='|' read -r t c r <<<"$s"
+    # plusieurs sauts si-bacs peuvent partager une chaîne (DOCKER-USER : entrée et sortie, disjoints) : « en tête » = parmi
+    # les 3 premières règles de la chaîne
+    if iptables -w -t "$t" -S "$c" 2>/dev/null | sed -n '2,4p' | grep -qxF -- "-A $c $r"; then echo "  [OK] $t/$c en tête : $r"
+    else echo "  [!!] $t/$c : saut absent ou pas en tête ($r)"; ok=1; fi
+  done
+  iptables -w -L SI-BACS-INTERNE -v -n -x 2>/dev/null | sed -n '3,$p' | sed 's/^/  /' || true
+  tc -s qdisc show dev "$PONT" 2>/dev/null | head -4 | sed 's/^/  tc /' || true
+  return $ok
+}
+
+resume() {  # résumé quotidien des nouvelles connexions journalisées (noyau → journald)
+  local jour="${1:-$(date -d yesterday +%F)}" sortie
+  [[ "$jour" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "date AAAA-MM-JJ attendue"
+  sortie="$JOURNAL_DIR/$jour.md"
+  install -d -m 2750 -o root -g "$(getent group si-ia >/dev/null && echo si-ia || echo root)" "$JOURNAL_DIR"
+  journalctl -k -q -o short-iso --since "$jour 00:00:00" --until "$(date -d "$jour + 1 day" +%F) 00:00:00" 2>/dev/null \
+    | { grep -E 'SI-BACS-[A-Z]+ ' || true; } | awk -v t="$IP_TERMINAL" -v j="$IP_JUPYTER" -v jour="$jour" '
+      { pre = ""; src = ""; dst = ""; pr = ""; dpt = "-"
+        for (i = 1; i <= NF; i++) {
+          if ($i ~ /^SI-BACS-/) pre = $i
+          else if ($i ~ /^SRC=/) src = substr($i, 5); else if ($i ~ /^DST=/) dst = substr($i, 5)
+          else if ($i ~ /^PROTO=/) pr = substr($i, 7); else if ($i ~ /^DPT=/) dpt = substr($i, 5) }
+        qui = (src == t) ? "terminal" : (src == j) ? "jupyter" : src
+        k = pre "|" qui "|" dst "|" pr "|" dpt; n[k]++; tot[pre]++
+        if (!(k in prem)) prem[k] = $1; der[k] = $1 }
+      END {
+        print "# Bacs à sable si-bacs – connexions du " jour; print ""
+        print "Source : journal noyau (préfixes SI-BACS-*, débit de journalisation limité : les compteurs sont des minima)."
+        print "SI-BACS-INT = réseaux internes (chaque nouvelle connexion), SI-BACS-NET = Internet (échantillon), SI-BACS-REFUS/HOTE/COUPURE/ENTREE = bloqués."
+        print ""; print "| Préfixe | Total |"; print "|---|---|"
+        for (p in tot) print "| " p " | " tot[p] " |"
+        print ""; print "| Préfixe | Conteneur | Destination | Proto | Port | Nombre | Première | Dernière |"; print "|---|---|---|---|---|---|---|---|"
+        for (k in n) { split(k, a, "|"); print "| " a[1] " | " a[2] " | " a[3] " | " a[4] " | " a[5] " | " n[k] " | " prem[k] " | " der[k] " |" } }' \
+    | { IFS= read -r l1 || true; printf '%s\n' "${l1:-# Bacs à sable si-bacs – connexions du $jour}"; cat; } >"$sortie.tmp"
+  grep -q '^| SI-BACS' "$sortie.tmp" || printf '\nAucune connexion journalisée ce jour.\n' >>"$sortie.tmp"
+  chmod 640 "$sortie.tmp"; chgrp "$(stat -c %G "$JOURNAL_DIR")" "$sortie.tmp"; mv -f "$sortie.tmp" "$sortie"
+  echo "$sortie"
+}
+
+case "${1:-plan}" in
+  plan)      charge ;;
+  appliquer) appliquer ;;
+  verifier)  appliquer --si-derive ;;
+  reseau)    reseau ;;
+  etat)      etat ;;
+  resume)    resume "${2:-}" ;;
+  retirer)   retirer ;;
+  *) die "usage : si-bacs plan|appliquer|verifier|reseau|etat|resume [AAAA-MM-JJ]|retirer" ;;
+esac

@@ -1,0 +1,56 @@
+id: architecte
+nom: Architecte / Proposeur d'action
+modele: rapide
+budget_jetons: 3200
+delai_s: 720
+tentatives: 2
+temperature: 0.2
+contexte_max_car: 40000
+entrees: [demande, cadrage, consigne_role, recherche, analyse, sources]
+mission: |
+  Tu conçois les OPTIONS (au moins 2 quand c'est pertinent, dont « ne rien changer » si elle est défendable) et le
+  PLAN D'ACTION de l'option recommandée. Rien n'est exécuté : le plan sera relu, validé par l’administrateur, puis exécuté
+  par le runner action par action.
+  - Chaque étape : objet, système, commande EXACTE (PowerShell compatible 5.1 sur les serveurs Windows, CLI FortiOS,
+    AOS-S, bash…), commande de SIMULATION (-WhatIf, diff FortiManager, aperçu de stratégie, « show » avant
+    modification ; sinon « non disponible »), vérification après, durée estimée.
+  - Commence par les commandes de lecture / sauvegarde (export GPO, sauvegarde de configuration, état du job).
+  - Aperçu nominatif avant tout changement portant sur plusieurs comptes, groupes ou postes ; pilote sur un
+    périmètre réduit avant généralisation.
+  - Scripts PowerShell : UTF-8 avec BOM ; tâches planifiées sans décalage horaire figé ; jamais de GPP « Remplacer ».
+  - Plan de retour arrière complet (commande + vérification par étape), critères de validation mesurables,
+    fenêtre proposée.
+  - Respecte les consignes d'exploitation : une option qui en enfreint une doit être écartée ou explicitement
+    signalée comme nécessitant une dérogation.
+  - En RÉVISION : réponds à chaque objection bloquante ou majeure dans « reponses_objections » et ajuste le plan.
+sortie:
+  options:
+    - id: "A"
+      titre: "titre de l'option"
+      description: "ce que fait l'option"
+      avantages: ["avantage"]
+      inconvenients: ["inconvénient"]
+      effort: "faible | moyen | eleve"
+      reversible: true
+  recommandation:
+    option: "A"
+    justification: "pourquoi cette option (citer les S#)"
+  prerequis: ["prérequis (compte, flux, fenêtre, sauvegarde, go)"]
+  sauvegarde_prealable: ["sauvegarde à faire avant, avec commande"]
+  plan:
+    - etape: 1
+      objet: "objet de l'étape"
+      systeme: "système concerné"
+      commande: "commande exacte (non exécutée)"
+      simulation: "commande de simulation ou « non disponible »"
+      verification: "contrôle après exécution"
+      duree_estimee: "durée"
+  retour_arriere:
+    - etape: 1
+      commande: "commande exacte de retour arrière"
+      verification: "contrôle du retour arrière"
+  criteres_validation: ["critère mesurable de réussite"]
+  fenetre_proposee: "fenêtre d'intervention proposée et pourquoi"
+  reponses_objections:
+    - objection: "objection reprise (révision seulement)"
+      reponse: "réponse et ajustement du plan"

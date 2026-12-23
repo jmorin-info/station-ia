@@ -1,0 +1,8 @@
+# Environnement du moteur local : /opt/si-ia/venv (Python 3.14).
+# Versions présentes et vérifiées le 28 octobre 2026.
+pandas==3.1.0
+openpyxl==3.1.5
+xlsx2csv==0.8.6
+xlrd==2.0.2
+pyxlsb==1.0.10
+odfpy==1.4.1

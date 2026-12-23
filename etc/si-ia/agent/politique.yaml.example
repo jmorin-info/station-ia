@@ -1,0 +1,77 @@
+# Politique de l'agent d'exécution encadrée (si-agent) — EXEMPLE GÉNÉRIQUE à adapter.
+# Copier en /etc/si-ia/agent/politique.yaml (root, 0640). Les valeurs ci-dessous sont prudentes, pas celles d'une station réelle.
+# totp_a_partir_de : faible | moyenne | haute | critique ; restitution_claude : brut | resume | local.
+version: 1
+actif: true
+station: true
+distant: true
+validateurs:
+  admin:
+    openwebui:
+    - admin@entreprise.example
+    ui:
+    - admin
+    terminal:
+    - admin
+totp_a_partir_de: haute
+double_validation:
+- critique
+criticite_cibles:
+  windows: moyenne
+  dc: critique
+  linux: moyenne
+demande_ttl_min: 120
+max_en_attente: 100
+max_etapes: 50
+plages_ecriture:
+- lun-ven 08:00-19:00
+delai_commande_s: 1800
+lecture:
+  max_par_heure: 120
+  max_sortie: 50000
+restitution_claude: resume
+clients:
+  automatisation:
+    lire: true
+    proposer: true
+    n4: false
+  local:
+    lire: true
+    proposer: true
+    n4: true
+  claude:
+    lire: true
+    proposer: true
+    n4: false
+  fond:
+    lire: true
+    proposer: true
+    n4: true
+station_regles:
+  unites: ^(si-[a-z0-9][a-z0-9-]*\.(service|timer)|ollama\.service)$
+  unites_interdites: ^si-(agent|runner|coffre|vault|connecteurs-secrets)
+  conteneurs: ^si-ia(-[a-z0-9]+)*-[a-z0-9_-]+-\d+$
+  conteneurs_interdits: (coffre|vault|openbao|bitwarden)
+  conteneurs_proteges_n4:
+  - si-ia-open-webui-1
+  etapes_relancables: []
+  paquet: ''
+  files:
+    depot-partiels:
+      chemin: '{SI_ROOT}/depot/.partiel'
+      age_h: 24
+    pont-travail:
+      chemin: '{SI_ROOT}/99_ADMIN/pont/travail'
+      age_h: 24
+notifications:
+  ntfy: true
+  bureau: true
+  url_validation: http://127.0.0.1:8090/agent
+  n4: true
+fond:
+  actif: true
+  services_en_echec: true
+  alertes: true
+  veeam: true
+  ecarts: true
+  rapport_heure: 07:30

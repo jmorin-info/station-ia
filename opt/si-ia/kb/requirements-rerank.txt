@@ -1,0 +1,6 @@
+# Reclassement (si-rerank, étape 80) : venv DÉDIÉ $SI_APP/venv-rerank (ne pas installer dans le venv principal).
+# torch est installé AVANT, par l'étape 80, depuis l'index officiel des roues CPU
+#   (https://download.pytorch.org/whl/cpu) : pas de CUDA ni de ROCm, le GPU reste réservé au LLM.
+torch>=2.4
+sentence-transformers>=3.0
+huggingface_hub>=0.23

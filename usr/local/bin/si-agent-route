@@ -1,0 +1,202 @@
+#!/usr/bin/env bash
+# si-agent-route — choisit automatiquement le profil (alias) de l'agent local selon la tache.
+# 10/12/2026 (demande de l’administrateur).  destination /usr/local/bin/si-agent-route (root:root 0755).
+# Lecture seule : interroge Ollama (/api/generate, stream=false) avec un petit modele rapide, ne modifie rien,
+# aucun sudo, aucun secret. Repli deterministe par mots-cles si le classifieur est lent / absent / incoherent.
+#
+# Usage :
+#   si-agent-route [-v] [--repli] [--] "<tache>"   -> imprime UN alias du registre sur stdout
+#   si-agent-route --modele <alias>                -> imprime le modele Ollama de l'alias (registre)
+#   si-agent-route --aide
+# Environnement (optionnel) :
+#   SI_AGENT_MODELS_CONF (defaut /etc/si-ia/agent-models.conf)  format alias|modele_ollama|ctx|effort|description
+#   SI_ROUTE_MODEL (defaut qwen3:14b)  SI_ROUTE_TIMEOUT (defaut 8 s)  SI_ROUTE_KEEPALIVE (defaut 2m)
+#   OLLAMA_URL (defaut http://127.0.0.1:11434)
+set -uo pipefail
+
+REGISTRE="${SI_AGENT_MODELS_CONF:-/etc/si-ia/agent-models.conf}"
+OLLAMA_URL="${OLLAMA_URL:-http://127.0.0.1:11434}"
+MODELE_CLASS="${SI_ROUTE_MODEL:-qwen3:14b}"   # <<MESURE>> alternative : gemma3:12b ; a valider par l'agent principal
+TIMEOUT="${SI_ROUTE_TIMEOUT:-8}"
+KEEPALIVE="${SI_ROUTE_KEEPALIVE:-2m}"
+ALIAS_DEFAUT="assistant"
+
+usage() {
+  cat <<'EOF'
+si-agent-route — choix automatique du profil de l'agent local EXEMPLE
+  si-agent-route [-v] [--repli] [--] "<tache>"   alias choisi sur stdout (classifieur Ollama, repli mots-cles)
+  si-agent-route --modele <alias>                modele Ollama associe (registre /etc/si-ia/agent-models.conf)
+  -v         detail du choix (source llm|repli, duree) sur stderr
+  --repli    force le repli par mots-cles (test hors-ligne, sans appeler Ollama)
+EOF
+}
+
+liste_alias() {
+  local a=""
+  if [ -r "$REGISTRE" ]; then
+    a="$(awk -F'|' '!/^[[:space:]]*(#|$)/ { x=$1; gsub(/[[:space:]]/,"",x); if (x!="") print x }' "$REGISTRE" | paste -sd' ' - || true)"
+  fi
+  [ -n "$a" ] || a="assistant agent reflexion coder reflexion-moe"   # registre absent : jeu minimal
+  printf '%s' "$a"
+}
+
+resolve_modele() {
+  local al="${1:-}" m=""
+  [ -n "$al" ] || return 1
+  if [ -r "$REGISTRE" ]; then
+    m="$(awk -F'|' -v a="$al" '!/^[[:space:]]*(#|$)/ { x=$1; gsub(/[[:space:]]/,"",x); if (x==a) { y=$2; gsub(/[[:space:]]/,"",y); print y; exit } }' "$REGISTRE" || true)"
+  fi
+  if [ -z "$m" ]; then   # repli si registre absent
+    case "$al" in
+      assistant) m="si-assistant-open" ;;
+      agent) m="si-agent" ;;
+      reflexion) m="si-reflexion-open" ;;
+      coder) m="qwen3-coder:30b" ;;
+      reflexion-moe) m="qwen3:30b-a3b" ;;
+      recherche) m="si-assistant-open" ;;
+    esac
+  fi
+  [ -n "$m" ] || return 1
+  printf '%s\n' "$m"
+}
+
+# --- aide Python (JSON et mots-cles) : python3 -I, donnees par variables d'environnement / stdin ---
+PYCODE=$(cat <<'PYEOF'
+import sys, os, json, re, unicodedata
+mode = sys.argv[1]
+aliases = os.environ.get('SI_ALIASES', '').split()
+tache = os.environ.get('SI_TACHE', '')[:2000]
+
+def norm(s):
+    s = unicodedata.normalize('NFD', s.lower().replace('’', "'"))
+    return ''.join(c for c in s if unicodedata.category(c) != 'Mn')
+
+# Table de mots-cles du repli (regex sur texte minuscule sans accents). Ordre = priorite en cas d'egalite.
+KW = [
+ ('recherche', [r"d'apres (nos|la|les|notre) ", r"dans (nos|la|les|notre) (docs?|documentation|documents|procedures?|base)", r"documentation interne", r"base de connaissances?", r"\brag\b", r"selon (nos|la) (docs?|doc|documentation|procedure)", r"que dit (la|notre|nos)", r"recherche documentaire", r"retrouve.{0,30}(document|procedure|doc)\b", r"procedure interne"]),
+ ('coder', [r"\bcode\b", r"\bcoder\b", r"\bscript", r"refactor", r"\bdebug", r"\bbugs?\b", r"\bfonctions?\b", r"\bpython\b", r"\bpowershell\b", r"\bbash\b", r"\bregex\b", r"\bpatch", r"test(s)? unitaires?", r"\bcompil", r"traceback", r"stack ?trace", r"\bsql\b", r"\becris un\b", r"\bprogramme\b", r"\bdiff\b", r"\bclasse\b", r"\bunit test"]),
+ ('agent', [r"\bserveurs?\b", r"\bservices?\b", r"systemctl", r"\bdocker\b", r"\bssh\b", r"redemarr", r"\breseau\b", r"\bvlan\b", r"pare-?feu", r"\bfirewall\b", r"\bdns\b", r"\bdhcp\b", r"\blogs?\b", r"\bjournal", r"\bdisques?\b", r"\bvm\b", r"vmware", r"veeam", r"\bgpo\b", r"sauvegardes?", r"\binfra", r"deploie", r"\binstalle", r"\bconfigure", r"\bping\b", r"\bports?\b", r"\bollama\b", r"\bgpu\b", r"\bvram\b", r"verifie l'etat", r"\betat de\b"]),
+ ('reflexion', [r"\banalys", r"pourquoi", r"\bcompar", r"\baudit", r"raisonn", r"\bevalue", r"avantages?", r"inconvenients?", r"\brisques?\b", r"\bcauses?\b", r"explique", r"\bdifference", r"\bhypothese", r"\bimpact\b", r"\bstrategie\b", r"pour ou contre"]),
+ ('reflexion-moe', [r"approfondi", r"exhaustif", r"tres detaille", r"en profondeur", r"multi-?criteres?"]),
+]
+
+def repli(t):
+    t = norm(t)
+    best, bs = None, 0
+    for al, pats in KW:
+        if al not in aliases:
+            continue
+        sc = sum(1 for p in pats if re.search(p, t))
+        if sc > bs:
+            best, bs = al, sc
+    # reflexion-moe seulement s'il est explicitement demande ET qu'une base reflexion existe
+    if best == 'reflexion' and 'reflexion-moe' in aliases and any(re.search(p, t) for p in dict(KW)['reflexion-moe']):
+        best = 'reflexion-moe'
+    if best is None:
+        best = 'assistant'
+    if best not in aliases:
+        best = 'assistant' if 'assistant' in aliases else (aliases[0] if aliases else 'assistant')
+    return best
+
+PROMPT = """Tu es un routeur. Tu choisis le profil d'un agent IA local pour la tâche ci-dessous.
+Réponds par UN SEUL mot : l'alias du profil, en minuscules, sans ponctuation, sans explication.
+
+Alias autorisés : {alias}
+
+Règles (applique la PREMIÈRE qui correspond, dans cet ordre) :
+1. recherche : la tâche demande de retrouver, citer ou résumer une information qui se trouve dans la documentation, les procédures, la base de connaissances ou les documents internes (« d'après nos docs », « que dit la procédure », « dans la documentation »).
+2. coder : écrire, modifier, corriger, refactorer, relire ou déboguer du code, un script (bash, PowerShell, Python, SQL...), une expression régulière, un patch, des tests.
+3. reflexion-moe : UNIQUEMENT si la tâche demande explicitement une analyse très approfondie, exhaustive ou multi-critères d'un sujet complexe.
+4. agent : exploiter ou diagnostiquer le SI / l'infrastructure en agissant sur la machine : serveurs, services, réseau, journaux, sauvegardes, fichiers, exécuter des commandes, vérifier un état.
+5. reflexion : analyser, expliquer pourquoi, comparer des options, auditer, évaluer des risques, raisonner en plusieurs étapes, produire une synthèse argumentée, sans agir sur la machine.
+6. assistant : tout le reste (question générale, rédaction, reformulation, traduction, conversation).
+Si un alias de ces règles n'est pas dans la liste des alias autorisés, passe à la règle suivante.
+
+Exemples :
+« Écris un script PowerShell qui liste les comptes inactifs » -> coder
+« Corrige ce traceback Python » -> coder
+« D'après nos docs, quelle est la procédure de restauration Veeam ? » -> recherche
+« Pourquoi la latence VPN a augmenté ? Compare les deux hypothèses » -> reflexion
+« Fais une analyse exhaustive et approfondie des risques de ce projet » -> reflexion-moe
+« Vérifie l'état du service ollama et la VRAM » -> agent
+« Redémarre le conteneur open-webui et montre les derniers logs » -> agent
+« Reformule ce mail plus poliment » -> assistant
+
+Tâche :
+<<<
+{tache}
+>>>
+Alias :"""
+
+if mode == 'repli':
+    print(repli(tache))
+elif mode == 'payload':
+    p = PROMPT.replace('{alias}', ', '.join(aliases)).replace('{tache}', tache)
+    print(json.dumps({
+        'model': os.environ.get('SI_MODEL', 'qwen3:14b'),
+        'prompt': p, 'stream': False, 'think': False,
+        'keep_alive': os.environ.get('SI_KEEP', '2m'),
+        'options': {'temperature': 0, 'num_predict': 16, 'num_ctx': 4096},
+    }))
+elif mode == 'parse':
+    try:
+        rep = json.loads(sys.stdin.read()).get('response', '')
+    except Exception:
+        rep = ''
+    rep = re.sub(r'<think>.*?</think>', '', rep, flags=re.S).strip().lower()
+    # alias exact en tete, sinon alias present comme mot entier (le plus long d'abord : reflexion-moe avant reflexion)
+    first = re.sub(r'[^a-z0-9_-]', '', rep.split()[0]) if rep.split() else ''
+    if first in aliases:
+        print(first)
+    else:
+        for al in sorted(aliases, key=len, reverse=True):
+            if re.search(r'(?<![a-z0-9_-])' + re.escape(al) + r'(?![a-z0-9_-])', rep):
+                print(al)
+                break
+PYEOF
+)
+
+# --- arguments ---------------------------------------------------------------
+tache=""; verbose=0; force_repli=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --aide|-h|--help) usage; exit 0 ;;
+    -v|--verbose)     verbose=1; shift ;;
+    --repli)          force_repli=1; shift ;;
+    --modele)         shift; resolve_modele "${1:-}"; exit $? ;;
+    --)               shift; tache="$*"; break ;;
+    *)                tache="${tache:+$tache }$1"; shift ;;
+  esac
+done
+if [ -z "${tache// /}" ]; then echo "si-agent-route : tache vide (usage : si-agent-route \"<tache>\")." >&2; exit 2; fi
+command -v python3 >/dev/null 2>&1 || { echo "si-agent-route : python3 absent." >&2; exit 3; }
+
+ALIASES="$(liste_alias)"
+t0=$(date +%s%N)
+source_choix="llm"
+choix=""
+
+if [ "$force_repli" -eq 0 ]; then
+  payload="$(SI_TACHE="$tache" SI_ALIASES="$ALIASES" SI_MODEL="$MODELE_CLASS" SI_KEEP="$KEEPALIVE" python3 -I -c "$PYCODE" payload 2>/dev/null || true)"
+  if [ -n "$payload" ]; then
+    rep="$(printf '%s' "$payload" | curl -s -m "$TIMEOUT" -H 'Content-Type: application/json' -d @- "$OLLAMA_URL/api/generate" 2>/dev/null || true)"
+    if [ -n "$rep" ]; then
+      choix="$(printf '%s' "$rep" | SI_ALIASES="$ALIASES" python3 -I -c "$PYCODE" parse 2>/dev/null || true)"
+    fi
+  fi
+fi
+
+# validation contre le registre (le parseur ne renvoie qu'un alias connu ; double controle)
+case " $ALIASES " in *" $choix "*) [ -n "$choix" ] || choix="" ;; *) choix="" ;; esac
+
+if [ -z "$choix" ]; then
+  source_choix="repli"
+  choix="$(SI_TACHE="$tache" SI_ALIASES="$ALIASES" python3 -I -c "$PYCODE" repli 2>/dev/null || true)"
+  case " $ALIASES " in *" $choix "*) [ -n "$choix" ] || choix="$ALIAS_DEFAUT" ;; *) choix="$ALIAS_DEFAUT" ;; esac
+fi
+
+if [ "$verbose" -eq 1 ]; then
+  t1=$(date +%s%N)
+  printf '[route] profil=%s source=%s classifieur=%s duree=%s ms\n' "$choix" "$source_choix" "$MODELE_CLASS" "$(( (t1 - t0) / 1000000 ))" >&2
+fi
+printf '%s\n' "$choix"

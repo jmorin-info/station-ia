@@ -1,0 +1,11 @@
+[Unit]
+Description=SI-IA protection thermique des modèles Ollama
+After=ollama.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/si-ia/ops/si-thermique.py guard
+TimeoutStartSec=90
+Nice=5
+Slice=si-fond.slice
+UMask=0027

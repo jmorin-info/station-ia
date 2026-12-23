@@ -1,0 +1,64 @@
+# Environnement Python ISOLÉ pour le « Code Interpreter » / l'exécution de code d'Open WebUI (étape 64,
+# docs/production.md §4), projet Compose séparé « si-ia-jupyter ».
+# Variables : /etc/si-ia/si-ia.env (lien .env du dossier compose) ; SI_GID fourni par l'étape 64.
+# Lancement manuel : cd /opt/si-ia/compose && SI_GID=$(getent group si-ia | cut -d: -f3) \
+#                    docker compose -f docker-compose.jupyter.yml up -d --build
+# Accès d'Open WebUI : le serveur écoute sur un socket UNIX (/run/si-jupyter) relayé vers 127.0.0.1:${JUPYTER_PORT}
+# par le service hôte si-jupyter-pont (inchangé, jeton) — AUCUN port TCP du serveur, même avec un réseau.
+# Réseau : par défaut AUCUN (network_mode: none). Avec JUPYTER_INTERNET=yes et/ou JUPYTER_RESEAU_INTERNE=yes, l'étape 64
+# ajoute docker-compose.jupyter.bacs.yml (réseau « si-bacs » filtré par si-bacs : hôte et services de la station
+# TOUJOURS bloqués, réseaux internes journalisés et coupés par le kill switch de si-agent ; docs/production.md §4.4).
+# Droits : noyau ROOT DANS le conteneur (apt, pip, capture), groupe si-ia (socket lisible par le relais) — jamais
+# privileged, capacités réduites (CHOWN DAC_OVERRIDE FOWNER SETUID SETGID KILL NET_RAW), seccomp/AppArmor par défaut,
+# no-new-privileges, limites CPU / mémoire / processus ; racine inscriptible (perdue à la recréation du conteneur).
+# Seul dossier de la station visible : le dossier d'échange (lecture/écriture) ; + le dossier du socket.
+# JAMAIS montés : /srv/si-kb (hors échange), /etc/si-ia, la zone secrets, ~/.claude, /var/run/docker.sock.
+name: si-ia-jupyter
+services:
+  jupyter:
+    build:
+      context: ../jupyter
+      args:
+        JUPYTER_IMAGE: ${JUPYTER_IMAGE:?JUPYTER_IMAGE manquant dans /etc/si-ia/si-ia.env (image officielle figée)}
+    image: si-ia-jupyter:local
+    restart: unless-stopped
+    network_mode: none                               # remplacé par docker-compose.jupyter.bacs.yml (si-bacs)
+    user: "0:${SI_GID:?SI_GID manquant (lancer via l'étape 64)}"   # root DANS le conteneur, groupe si-ia (socket 0660)
+    read_only: false                                 # apt / pip système ; perdu à la recréation du conteneur
+    privileged: false
+    tmpfs:
+      - /tmp:size=1g,mode=1777
+      - /home/jovyan:size=1g,uid=0,gid=${SI_GID},mode=0750
+    env_file: [/etc/si-ia/jupyter/jupyter.env]       # JUPYTER_TOKEN (root 600, généré par l'étape 64)
+    environment:
+      HOME: /home/jovyan
+      MPLCONFIGDIR: /tmp/matplotlib
+      MPLBACKEND: Agg
+      PYTHONDONTWRITEBYTECODE: "1"
+      JUPYTER_RUNTIME_DIR: /tmp/jupyter-runtime
+      JUPYTER_DATA_DIR: /tmp/jupyter-data
+      IPYTHONDIR: /tmp/ipython
+    volumes:
+      - /run/si-jupyter:/sock
+      - ${JUPYTER_ECHANGE:-/srv/si-kb/99_ADMIN/production/echange}:/home/jovyan/echange
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL, NET_RAW]
+    security_opt: ["no-new-privileges:true"]         # root direct (pas de sudo) ; seccomp/AppArmor par défaut conservés
+    ipc: private
+    ulimits:
+      nofile: { soft: 4096, hard: 4096 }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; s = socket.socket(socket.AF_UNIX); s.settimeout(5); s.connect('/sock/jupyter.sock')"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    deploy:
+      resources:
+        limits:
+          cpus: "${JUPYTER_CPUS:-4}"
+          memory: ${JUPYTER_MEMOIRE:-4g}
+          pids: ${JUPYTER_PIDS:-256}

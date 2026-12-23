@@ -1,0 +1,10 @@
+[Unit]
+Description=SI-IA contrôle de santé (redémarrages bornés, alertes locales)
+After=ollama.service docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/si-ia/ops/si-sante.sh verifier
+Slice=si-fond.slice
+Nice=5
+TimeoutStartSec=300

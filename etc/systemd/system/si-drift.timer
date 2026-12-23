@@ -1,0 +1,8 @@
+[Unit]
+Description=SI-IA graphe et écarts de configuration quotidiens
+[Timer]
+OnCalendar=*-*-* 06:00:00
+RandomizedDelaySec=5min
+Persistent=true
+[Install]
+WantedBy=timers.target

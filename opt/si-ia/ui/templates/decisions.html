@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block titre %}Décisions{% endblock %}
+{% block contenu %}
+<h1>Dossiers de décision</h1>
+<p class="note">Produits par la cellule SI dans 80_MEMOIRE_OPERATIONNELLE/decisions/. Une décision humaine est requise (N3) ; rien n'est exécuté sans elle.</p>
+<table>
+  <tr><th>Date</th><th>Titre</th><th>Statut</th><th>Risque</th><th>Alertes bloquantes</th><th>Double validation</th><th>Diffusion</th><th>Décision humaine</th></tr>
+  {% for d in dossiers %}
+  <tr>
+    <td>{{ d.date }}</td>
+    <td><a href="/decisions/voir?f={{ d.nom | urlencode }}">{{ d.titre }}</a><br><small>{{ d.id }}</small></td>
+    <td>{{ d.statut }}</td><td>{{ d.risque }}</td>
+    <td class="{{ 'ko' if d.alertes else '' }}">{{ d.alertes }}</td>
+    <td>{{ 'oui' if d.double else 'non' }}</td><td>{{ d.diffusion }}</td>
+    <td class="{{ 'ok' if d.humain == 'approuve' else '' }}">{{ d.humain or '—' }}</td>
+  </tr>
+  {% else %}<tr><td colspan="8">Aucun dossier. Soumettre une demande : <a href="/cellule">Cellule SI</a>.</td></tr>{% endfor %}
+</table>
+{% endblock %}

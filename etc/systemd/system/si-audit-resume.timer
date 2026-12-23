@@ -1,0 +1,9 @@
+[Unit]
+Description=SI-IA supervision : resume quotidien a 07:30 (journee de la veille)
+
+[Timer]
+OnCalendar=*-*-* 07:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=SI-IA entretien quotidien (05:15, heure locale)
+
+[Timer]
+OnCalendar=*-*-* 05:15:00
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,29 @@
+{
+  "workflow_id": "siaOrchestrationTestV2",
+  "sha256": "e16944598adf20542b889acf4d35529b539c1d32fb1ead21b74d11d26e30226d",
+  "description": "Deux nœuds manuels/constants, aucune action externe",
+  "fixtures": {
+    "siaCyberSurfaceDiff": {
+      "sha256": "535518051e4ab5db2cfcf27014abfdf8bf310f83c44f898d85753059bb33b17c",
+      "settings_sha256": "c732673488fd1354d976292b387be4ea4c8d9128e7dabcd4a0a33d1d952eba99",
+      "resultat_sha256": "9d6c53b03f3433ca4a3fca6508839c5f922435fb7d7fab1d8486184a1ac1f814",
+      "dernier_noeud": "Traitement local",
+      "description": "Fixture synthétique locale auditée, aucun accès réseau ni credential. Attack Surface Change Detector"
+    },
+    "siaCyberIocNormaliser": {
+      "sha256": "9e42cef3218fb44346822c3cc4291ea89ae6f9269ec4e307542117e8c68cd2f4",
+      "settings_sha256": "c732673488fd1354d976292b387be4ea4c8d9128e7dabcd4a0a33d1d952eba99",
+      "resultat_sha256": "007178297a4cbddf4a4dbcd78d54cb78e54afcf66f87f7b6d01bf0107ff579a8",
+      "dernier_noeud": "Traitement local",
+      "description": "Fixture synthétique locale auditée, aucun accès réseau ni credential. Threat Intel Ingest & Normalize"
+    },
+    "siaCyberCvePrioriser": {
+      "sha256": "43577002b6d02512a431f6011172664e1f4d445a5ae714634d9dbd6d8d9889c2",
+      "settings_sha256": "c732673488fd1354d976292b387be4ea4c8d9128e7dabcd4a0a33d1d952eba99",
+      "resultat_sha256": "d2e5d4af7928b0efd663e6dcf7065e6e0701a4a7c2d2c69c343ef631c6021834",
+      "dernier_noeud": "Traitement local",
+      "description": "Fixture synthétique locale auditée, aucun accès réseau ni credential. Vuln Digest with Prioritization"
+    }
+  },
+  "settings_sha256": "c732673488fd1354d976292b387be4ea4c8d9128e7dabcd4a0a33d1d952eba99"
+}

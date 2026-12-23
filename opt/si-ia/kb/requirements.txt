@@ -1,0 +1,3 @@
+mcp>=1.2.0,<2   # mcp 2.x renomme FastMCP (MCPServer) : code écrit pour la v1
+httpx>=0.27
+pyyaml>=6.0

@@ -1,0 +1,7 @@
+{
+  "_commentaire": "Accès en LECTURE pour si-mcp-m365. Fichier réel : /etc/si-ia/connecteurs/m365.json, 0600, propriétaire = compte qui lance le serveur MCP, jamais dans un dépôt. ca_file est optionnel.",
+  "tenant_id": "",
+  "client_id": "",
+  "client_secret": "",
+  "ca_file": ""
+}

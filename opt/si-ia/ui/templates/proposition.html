@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block titre %}{{ rel }}{% endblock %}
+{% block contenu %}
+<h1>{{ rel }}</h1>
+<p>Cible probable : <code>{{ cible }}</code></p>
+{% if s.role == 'admin' %}
+<section class="carte">
+  <form method="post" action="/propositions/traiter">
+    <input type="hidden" name="csrf_jeton" value="{{ s.csrf }}">
+    <input type="hidden" name="f" value="{{ rel }}">
+    <label><input type="radio" name="action" value="validee" required> Valider (contenu exact et sourcé)</label>
+    <label><input type="radio" name="action" value="rejetee"> Rejeter</label>
+    <label>Commentaire <textarea name="commentaire" rows="2" maxlength="2000"></textarea></label>
+    <button type="submit">Enregistrer</button>
+  </form>
+</section>
+{% endif %}
+{% if diff %}<section class="carte"><h2>Différences avec le document existant</h2><pre class="doc">{{ diff }}</pre></section>{% endif %}
+<section class="carte"><h2>Proposition</h2><pre class="doc">{{ texte }}</pre></section>
+{% endblock %}

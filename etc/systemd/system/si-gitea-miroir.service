@@ -1,0 +1,9 @@
+[Unit]
+Description=SI-IA miroir 40_CONFIGURATIONS/EXPURGE vers Gitea si-kb/configurations
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/si-gitea miroir
+Nice=15
+IOSchedulingClass=idle
+PrivateTmp=yes

@@ -1,0 +1,10 @@
+[Unit]
+Description=SI-IA entretien quotidien (@SANTE_HEURE_ENTRETIEN@, heure locale)
+
+[Timer]
+OnCalendar=*-*-* @SANTE_HEURE_ENTRETIEN@:00
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

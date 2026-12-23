@@ -1,0 +1,6 @@
+# Conversion de documents (étape 62, docs/documents.md). torch/torchvision sont installés AVANT ce fichier
+# depuis l'index PyTorch choisi (DOCLING_TORCH=cpu par défaut) pour éviter les roues CUDA de PyPI.
+# Figer les versions après la 1re installation : pip freeze > 99_ADMIN/pip-docs.txt
+docling>=2.30,<3          # MIT (code) ; modèles : licences propres (voir docs/sources-open-source.md)
+openpyxl>=3.1             # MIT : tableurs feuille par feuille
+extract-msg>=0.48         # GPL-3.0 : courriels Outlook .msg (usage interne, non redistribué)

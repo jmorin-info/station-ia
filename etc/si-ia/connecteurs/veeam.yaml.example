@@ -1,0 +1,40 @@
+connecteur: veeam
+cibles:
+  veeam:
+    active: false
+    url: https://vbr01.entreprise.example:9419
+    utilisateur: svc-sauvegarde@entreprise.example
+    secret: ''
+    options:
+      x_api_version: 1.2-rev1
+points:
+  jeton:
+    methode: POST
+    nature: jeton-oauth
+    chemin: /api/oauth2/token
+  serveur:
+    chemin: /api/v1/serverInfo
+  jobs_etats:
+    chemin: /api/v1/jobs/states
+    params:
+    - skip
+    - limit
+    - nameFilter
+    - orderColumn
+    - orderAsc
+  sessions:
+    chemin: /api/v1/sessions
+    params:
+    - skip
+    - limit
+    - createdAfterFilter
+    - nameFilter
+    - typeFilter
+    - resultFilter
+    - orderColumn
+    - orderAsc
+  depots_etats:
+    chemin: /api/v1/backupInfrastructure/repositories/states
+    params:
+    - skip
+    - limit

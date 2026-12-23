@@ -1,0 +1,18 @@
+[Unit]
+Description=SI-IA supervision : resume quotidien de l'activite des agents (mail informatique@)
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/si-ia/supervision.env
+ExecStartPre=-/usr/bin/python3 -I /usr/local/lib/si-ia/supervision/si_audit_collecteur.py
+ExecStart=/usr/bin/python3 -I /usr/local/lib/si-ia/supervision/si_audit_resume.py
+Slice=si-fond.slice
+Nice=10
+UMask=0027
+TimeoutStartSec=300
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/si-ia/audit-agents
+ProtectHome=read-only
+PrivateTmp=yes

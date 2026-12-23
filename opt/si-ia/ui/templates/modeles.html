@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block titre %}Modèles{% endblock %}
+{% block contenu %}
+<h1>Modèles Ollama</h1>
+<p>Configuration : cellule rapide <code>{{ conf.rapide }}</code>, profond <code>{{ conf.profond }}</code>, embeddings <code>{{ conf.embeddings }}</code>.
+<span class="note">La carte a 16 Go de VRAM : décharger un modèle libère la mémoire ; Ollama le rechargera au besoin.</span></p>
+<table>
+  <tr><th>Modèle</th><th>Taille</th><th>Quantification</th><th>Modifié</th><th>Chargé</th>{% if s.role == 'admin' %}<th>Action</th>{% endif %}</tr>
+  {% for m in tags %}
+  <tr><td>{{ m.name }}</td><td>{{ "%.1f"|format((m.size or 0) / 1e9) }} Go</td>
+    <td>{{ (m.details or {}).quantization_level or '' }}</td><td>{{ (m.modified_at or '')[:10] }}</td>
+    <td>{% if charges.get(m.name) %}{{ "%.1f"|format((charges[m.name].size_vram or 0) / 1e9) }} Go VRAM{% else %}—{% endif %}</td>
+    {% if s.role == 'admin' %}<td>{% if charges.get(m.name) %}
+      <form method="post" action="/modeles/action"><input type="hidden" name="csrf_jeton" value="{{ s.csrf }}">
+      <input type="hidden" name="nom" value="{{ m.name }}"><input type="hidden" name="action" value="decharger">
+      <button type="submit">Décharger</button></form>{% endif %}</td>{% endif %}
+  </tr>
+  {% else %}<tr><td colspan="6">Ollama ne répond pas ou aucun modèle.</td></tr>{% endfor %}
+</table>
+{% if telechargements %}<h2>Téléchargements</h2><ul>{% for n, e in telechargements.items() %}<li>{{ n }} : {{ e }}</li>{% endfor %}</ul>{% endif %}
+{% if s.role == 'admin' %}
+<section class="carte">
+  <h2>Télécharger un modèle</h2>
+  <form method="post" action="/modeles/action">
+    <input type="hidden" name="csrf_jeton" value="{{ s.csrf }}"><input type="hidden" name="action" value="telecharger">
+    <label>Nom exact (ex. qwen3:14b) <input name="nom" required maxlength="120"></label>
+    <button type="submit">Télécharger</button>
+  </form>
+  <p class="note">Vérifier la taille avant (VRAM 16 Go, voir docs/modeles.md). Un seul téléchargement à la fois. La suppression d'un modèle reste en ligne de commande (ollama rm).</p>
+</section>
+{% endif %}
+{% endblock %}

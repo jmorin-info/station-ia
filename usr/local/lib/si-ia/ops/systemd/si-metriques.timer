@@ -1,0 +1,10 @@
+[Unit]
+Description=SI-IA métriques de la station (toutes les minutes)
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

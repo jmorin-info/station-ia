@@ -1,0 +1,9 @@
+[Unit]
+Description=SI-IA mesure de performance hebdomadaire (@BENCH_CALENDRIER@, heure locale)
+
+[Timer]
+OnCalendar=@BENCH_CALENDRIER@
+Persistent=true
+
+[Install]
+WantedBy=timers.target

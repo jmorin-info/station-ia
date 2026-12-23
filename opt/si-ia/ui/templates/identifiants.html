@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block titre %}Identifiants API{% endblock %}
+{% block contenu %}
+<h1>Identifiants API chiffrés</h1>
+<p>Enregistre ici une clé, un mot de passe ou un JSON d'accès. La valeur est transmise au coffre local, chiffrée avec TPM2 et chargée dans le service des connecteurs. Elle n'est pas inscrite dans le journal de l'interface.</p>
+<p><strong>Ne saisis pas de secret dans une conversation Open WebUI.</strong> Les messages et appels d'outils peuvent rester dans l'historique.</p>
+{% if message %}<p class="ok">{{ message }}</p>{% endif %}
+{% if erreur %}<p class="ko">{{ erreur }}</p>{% endif %}
+<form method="post" action="/identifiants" autocomplete="off">
+  <input type="hidden" name="csrf_jeton" value="{{ s.csrf }}">
+  <label for="identifiant">Identifiant du secret</label>
+  <input id="identifiant" name="identifiant" required pattern="si-api-[a-z0-9-]{1,40}" maxlength="47" placeholder="si-api-mon-service" autocomplete="off">
+  <label for="secret">Valeur secrète</label>
+  <textarea id="secret" name="secret" required maxlength="16384" rows="8" autocomplete="new-password" spellcheck="false"></textarea>
+  <button type="submit">Chiffrer et enregistrer</button>
+</form>
+<h2>Identifiants enregistrés</h2>
+{% if identifiants %}
+<ul>{% for identifiant in identifiants %}<li><code>{{ identifiant }}</code></li>{% endfor %}</ul>
+{% else %}<p>Aucun identifiant API disponible ou coffre inaccessible.</p>{% endif %}
+<p>Les identifiants restent inertes jusqu'à ce qu'une configuration de connecteur autorisée les référence. Cet écran ne donne pas accès aux valeurs déjà enregistrées.</p>
+<h2>Déclarer une API interne en lecture seule</h2>
+<p>Seules les URL HTTPS dont les adresses appartiennent aux réseaux autorisés de <code>si-connecteurs</code> seront joignables. Chaque route est une URL GET fixe ; seules les clés de requête déclarées peuvent être fournies par si-auto. N’inscris aucune opération GET qui déclenche une modification distante.</p>
+<form method="post" action="/identifiants/api" autocomplete="off">
+  <input type="hidden" name="csrf_jeton" value="{{ s.csrf }}">
+  <label for="api_id">Identifiant de la cible</label>
+  <input id="api_id" name="api_id" required pattern="api-[a-z0-9-]{1,24}" maxlength="28" placeholder="api-supervision">
+  <label for="url">URL de base HTTPS</label>
+  <input id="url" name="url" type="url" required maxlength="300" placeholder="https://outil.intranet:8443">
+  <label for="credential_id">Credential chiffré</label>
+  <select id="credential_id" name="credential_id" required>
+    {% for identifiant in identifiants %}<option value="{{ identifiant }}">{{ identifiant }}</option>{% endfor %}
+  </select>
+  <label for="auth_mode">Authentification</label>
+  <select id="auth_mode" name="auth_mode"><option value="bearer">Bearer (clé ou JSON avec token)</option><option value="basic-json">Basic (JSON avec username et password)</option><option value="api-key">Clé API dans un en-tête</option></select>
+  <label for="auth_header">Nom d’en-tête (mode clé API)</label>
+  <input id="auth_header" name="auth_header" value="x-api-key" maxlength="57">
+  <label for="routes_json">Routes autorisées (JSON)</label>
+  <textarea id="routes_json" name="routes_json" required maxlength="12000" rows="8" spellcheck="false">[{"nom":"sante","chemin":"/api/v1/health","parametres":[]}]</textarea>
+  <button type="submit">Enregistrer la cible en lecture seule</button>
+</form>
+<h2>API déclarées</h2>
+{% if apis %}<ul>{% for api in apis %}<li><code>{{ api.identifiant }}</code> — {{ api.url }} — {{ api.auth }} — routes : {{ api.routes|join(', ') }} — {{ 'active' if api.active else 'inactive' }}</li>{% endfor %}</ul>
+{% else %}<p>Aucune cible API configurée.</p>{% endif %}
+{% endblock %}

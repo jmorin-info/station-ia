@@ -1,0 +1,8 @@
+[Unit]
+Description=SI-IA sauvegarde Gitea (gitea dump) (quotidien)
+[Timer]
+OnCalendar=*-*-* 03:40:00
+RandomizedDelaySec=5min
+Persistent=true
+[Install]
+WantedBy=timers.target

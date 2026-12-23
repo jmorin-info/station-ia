@@ -1,0 +1,22 @@
+# Accès réseau du terminal (étape 69, docs/terminal.md §7) : ajouté par l'étape 69 quand TERMINAL_INTERNET=yes ou
+# TERMINAL_RESEAU_INTERNE=yes (sinon le terminal reste sur son seul réseau interne, sans sortie).
+#   docker compose -f docker-compose.terminal.yml -f docker-compose.terminal.bacs.yml …
+# Réseau « si-bacs » (externe, créé par « si-bacs reseau ») : adresse FIXE (le pare-feu filtre par adresse source),
+# passerelle par défaut, DNS publics explicites (jamais le DNS interne de la station ou du VPN).
+# Ce que le pare-feu autorise (Internet, réseaux internes) est décidé par si-bacs selon TERMINAL_INTERNET /
+# TERMINAL_RESEAU_INTERNE et le kill switch de si-agent ; l'hôte et ses services restent TOUJOURS injoignables.
+services:
+  terminal:
+    networks:
+      interne: {}
+      bacs:
+        ipv4_address: ${BACS_IP_TERMINAL:-172.29.0.10}
+        gw_priority: 1                        # route par défaut via si-bacs (le réseau interne n'a pas de passerelle)
+    dns: ["${BACS_DNS1:-1.1.1.1}", "${BACS_DNS2:-9.9.9.9}"]
+    environment:
+      PIP_NO_INDEX: "0"                       # index PyPI autorisé
+
+networks:
+  bacs:
+    name: ${BACS_PONT:-si-bacs}
+    external: true

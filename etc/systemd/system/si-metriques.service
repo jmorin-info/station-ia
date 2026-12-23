@@ -1,0 +1,11 @@
+[Unit]
+Description=SI-IA métriques de la station (textfile node_exporter)
+After=prometheus-node-exporter.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/si-ia/ops/si-metriques.sh
+Slice=si-fond.slice
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=90

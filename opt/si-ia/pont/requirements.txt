@@ -1,0 +1,4 @@
+# Dépendances du pont si-claude-pont (venv dédié $SI_APP/venv-pont, propriété root:si-ia)
+fastapi>=0.115,<1
+uvicorn>=0.30,<1
+httpx>=0.27,<1   # tests hors ligne (pont/tests/test_pont.py)

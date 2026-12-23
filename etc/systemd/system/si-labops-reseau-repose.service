@@ -1,0 +1,8 @@
+[Unit]
+Description=Re-pose idempotente du durcissement reseau labops (sans effet si deja en place)
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/si-ia/labops-reseau.env
+ExecStart=/usr/local/sbin/si-labops-reseau --poser

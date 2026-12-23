@@ -1,0 +1,37 @@
+defaut: si-rapide
+repli_local: si-reflexion
+replis:
+  code: si-code
+  conception: si-reflexion
+  redaction_finale: si-profond
+taches:
+  resume: si-rapide
+  extraction: si-rapide
+  recherche: si-rapide
+  reformulation: si-rapide
+  classement: si-rapide
+  tri_alertes: si-rapide
+  chat: si-rapide
+  etat_du_si: si-rapide
+  analyse: si-reflexion
+  diagnostic: si-reflexion
+  cause_racine: si-reflexion
+  comparaison: si-reflexion
+  planification: si-reflexion
+  contradiction: si-reflexion
+  risques: si-reflexion
+  reflexion: si-reflexion
+  synthese: si-profond
+  conformite: si-profond
+  fiche_actif: si-profond
+  profond: si-profond
+  generation_code: si-code
+  vision: si-vision
+  auto: si-auto
+  embeddings: si-embed
+  conception: claude
+  code: claude
+  redaction_finale: claude
+  donnees_personnelles: si-profond
+  journaux: si-rapide
+  audit_detaille: si-profond

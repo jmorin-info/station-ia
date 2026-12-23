@@ -1,0 +1,28 @@
+[Unit]
+Description=SI-IA veille vulnérabilités et documentation éditeurs (si-veille quotidien)
+After=network-online.target docker.service
+Wants=network-online.target
+[Service]
+Type=oneshot
+User=utilisateur
+Group=si-ia
+UMask=0007
+ExecStart=/usr/local/bin/si-veille quotidien
+Nice=15
+IOSchedulingClass=idle
+CPUWeight=20
+TimeoutStartSec=3h
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/si-kb/10_BRUT/web /srv/si-kb/10_BRUT/veille /srv/si-kb/10_BRUT/docs-editeurs /srv/si-kb/10_BRUT/registre-actifs
+ReadWritePaths=/srv/si-kb/20_NORMALISE/veille /srv/si-kb/20_NORMALISE/docs-editeurs /srv/si-kb/50_OBSERVABILITE/veille
+ReadWritePaths=/srv/si-kb/99_ADMIN/veille /srv/si-kb/99_ADMIN/web
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes

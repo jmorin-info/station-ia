@@ -1,0 +1,4 @@
+# Bibliothèques ajoutées à scipy-notebook (versions figées ; vérifier sur PyPI avant de les changer)
+python-docx==1.2.0      # MIT : documents Word
+python-pptx==1.0.2      # MIT : présentations PowerPoint
+reportlab==5.1.0        # BSD : PDF

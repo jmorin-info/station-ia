@@ -1,0 +1,10 @@
+[Unit]
+Description=SI-AUTO : vérifier la reprise des rédactions après démarrage
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=5min
+Unit=si-documents-recovery.service
+
+[Install]
+WantedBy=timers.target

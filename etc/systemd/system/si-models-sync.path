@@ -1,0 +1,10 @@
+[Unit]
+Description=Declenche si-models-sync quand un modele Ollama est ajoute/retire (best-effort)
+
+[Path]
+# Chaque modele = un sous-dossier ici ; ajouter/retirer un modele change le mtime du dossier.
+PathModified=/srv/si-kb/models/ollama/manifests/registry.ollama.ai/library
+Unit=si-models-sync.service
+
+[Install]
+WantedBy=paths.target

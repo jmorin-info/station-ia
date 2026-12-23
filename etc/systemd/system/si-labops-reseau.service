@@ -1,0 +1,15 @@
+[Unit]
+Description=Durcissement reseau de l'atelier labops (DOCKER-USER + INPUT, regles limitees au bridge labops-net)
+After=docker.service network.target
+Wants=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=-/etc/si-ia/labops-reseau.env
+ExecStart=/usr/local/sbin/si-labops-reseau --poser
+ExecStop=/usr/local/sbin/si-labops-reseau --retirer
+
+[Install]
+WantedBy=multi-user.target

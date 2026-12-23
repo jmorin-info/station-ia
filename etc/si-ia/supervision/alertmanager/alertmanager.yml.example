@@ -1,0 +1,47 @@
+global:
+  resolve_timeout: 5m
+route:
+  receiver: si-alertes
+  group_by:
+  - alertname
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 12h
+  routes:
+  - matchers:
+    - severite="critique"
+    receiver: si-alertes
+    group_wait: 10s
+    group_interval: 2m
+    repeat_interval: 4h
+receivers:
+- name: si-alertes
+  webhook_configs:
+  - url: http://127.0.0.1:9099/alertes
+    send_resolved: true
+    max_alerts: 50
+    http_config:
+      authorization:
+        type: Bearer
+        credentials_file: /etc/alertmanager/jeton
+inhibit_rules:
+- source_matchers:
+  - alertname=~"GPUAbsent|GPUPerteBusPCIe"
+  target_matchers:
+  - alertname=~"OllamaInjoignable|VRAMSaturee|ModeleSurCPU|DebitGenerationEnBaisse|BenchPartVRAMIncomplete|TemperatureGPU|TemperatureGPUCritique"
+- source_matchers:
+  - alertname="TemperatureGPUCritique"
+  target_matchers:
+  - alertname="TemperatureGPU"
+  equal:
+  - capteur
+- source_matchers:
+  - alertname="DisquePresquePlein"
+  target_matchers:
+  - alertname="DisquePlein"
+  equal:
+  - mountpoint
+- source_matchers:
+  - alertname="MemoireCritique"
+  target_matchers:
+  - alertname="MemoireFaible"

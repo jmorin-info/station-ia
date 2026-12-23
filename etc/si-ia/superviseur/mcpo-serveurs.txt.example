@@ -1,0 +1,11 @@
+# Serveurs d'outils attendus derrière mcpo (un nom par ligne), surveillés par si-superviseur-alertes.
+# À générer à partir de /etc/si-ia/mcpo/config.json.
+si-local
+si-web
+si-graph
+si-connecteurs
+si-agent
+si-docs
+si-team
+si-rag
+si-memoire

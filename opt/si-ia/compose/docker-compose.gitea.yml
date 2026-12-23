@@ -1,0 +1,72 @@
+# Gitea de la station (étape 84, docs/gitea.md), projet Compose séparé « si-ia-gitea ».
+# Dépôt Git LOCAL des propositions de l'IA : branches ia/* + pull requests relues par l’administrateur ; main protégée.
+# Écoute 127.0.0.1 seulement (HTTP), SSH Git désactivé (poussées en HTTP avec jeton), inscription fermée,
+# aucune télémétrie ni vérification de mise à jour. Accès iPhone : tailscale serve (docs/gitea.md §5), jamais un port publié.
+# Image rootless lancée sous un UID dédié (GITEA_UID) : l'utilisateur de la station (donc Claude Code) ne lit pas la base.
+# Variables : /etc/si-ia/si-ia.env (lien .env du dossier compose) ; secrets (SECRET_KEY, INTERNAL_TOKEN) dans
+# /etc/si-ia/gitea/gitea.env (root 600, générés par l'étape 84).
+# Ports réservés ailleurs (à NE PAS utiliser) : 3000 Open WebUI, 3002 Grafana, 4000 LiteLLM, 5678 n8n, 6333 Qdrant,
+# 8089-8099, 8200, 9090, 9093, 9099, 9100, 11434. Le port 3001 est réservé à Gitea depuis l'origine du package.
+name: si-ia-gitea
+services:
+  gitea:
+    image: ${GITEA_IMAGE:?GITEA_IMAGE manquant dans /etc/si-ia/si-ia.env}
+    restart: unless-stopped
+    user: "${GITEA_UID:-30010}:${GITEA_UID:-30010}"
+    ports: ["127.0.0.1:${GITEA_PORT:-3001}:3000"]     # HTTP local uniquement (pas de port SSH publié)
+    read_only: true
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ${GITEA_DATA:-/srv/si-app/gitea}/data:/var/lib/gitea      # dépôts, base SQLite, sessions (sauvegardés : gitea dump)
+      - ${GITEA_DATA:-/srv/si-app/gitea}/config:/etc/gitea        # app.ini (généré au 1er démarrage)
+      - ${GITEA_SAUVEGARDES:-/srv/si-app/gitea-sauvegardes}:/sauvegardes   # gitea dump (si-gitea sauvegarde)
+      - ${GITEA_DATA:-/srv/si-app/gitea}/identite/passwd:/etc/passwd:ro   # « git » = UID dédié (voir étape 84)
+      - ${GITEA_DATA:-/srv/si-app/gitea}/identite/group:/etc/group:ro
+    env_file: ["${GITEA_ENV_FILE:-/etc/si-ia/gitea/gitea.env}"]   # root 600 : SECRET_KEY, INTERNAL_TOKEN
+    environment:
+      GITEA__server__ROOT_URL: ${GITEA_ROOT_URL:-http://127.0.0.1:${GITEA_PORT:-3001}/}
+      GITEA__server__HTTP_PORT: "3000"
+      GITEA__server__DISABLE_SSH: "true"
+      GITEA__server__START_SSH_SERVER: "false"
+      GITEA__server__OFFLINE_MODE: "true"                 # ni Gravatar ni CDN
+      GITEA__server__LFS_START_SERVER: "true"
+      GITEA__database__DB_TYPE: sqlite3
+      GITEA__database__PATH: /var/lib/gitea/data/gitea.db
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__security__MIN_PASSWORD_LENGTH: "14"
+      GITEA__security__PASSWORD_COMPLEXITY: "lower,upper,digit"
+      GITEA__service__DISABLE_REGISTRATION: "true"
+      GITEA__service__REQUIRE_SIGNIN_VIEW: "true"         # rien de visible sans connexion
+      GITEA__service__DEFAULT_KEEP_EMAIL_PRIVATE: "true"
+      GITEA__service__DEFAULT_ALLOW_CREATE_ORGANIZATION: "false"
+      GITEA__service__ENABLE_NOTIFY_MAIL: "false"
+      GITEA__mailer__ENABLED: "false"
+      GITEA__repository__DEFAULT_PRIVATE: private
+      GITEA__repository__DEFAULT_BRANCH: main
+      GITEA__repository__ENABLE_PUSH_CREATE_USER: "false"
+      GITEA__repository__ENABLE_PUSH_CREATE_ORG: "false"
+      GITEA__repository__DISABLE_MIGRATIONS: "true"       # pas d'import depuis Internet
+      GITEA__repository__DISABLE_STARS: "true"
+      GITEA__mirror__ENABLED: "false"
+      GITEA__webhook__ALLOWED_HOST_LIST: loopback
+      GITEA__packages__ENABLED: "false"
+      GITEA__actions__ENABLED: "false"                    # aucun exécuteur : Gitea ne lance rien
+      GITEA__picture__DISABLE_GRAVATAR: "true"
+      GITEA__openid__ENABLE_OPENID_SIGNIN: "false"
+      GITEA__openid__ENABLE_OPENID_SIGNUP: "false"
+      GITEA__cron.update_checker__ENABLED: "false"        # pas d'appel vers gitea.com
+      GITEA__other__SHOW_FOOTER_VERSION: "false"
+      GITEA__session__COOKIE_SECURE: "false"              # HTTP local ; HTTPS fourni par tailscale serve
+      GITEA__log__MODE: console
+      GITEA__log__LEVEL: Info
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/healthz"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    deploy:
+      resources:
+        limits: { memory: 1g, cpus: "1.0" }

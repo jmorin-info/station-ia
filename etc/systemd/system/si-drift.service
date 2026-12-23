@@ -1,0 +1,18 @@
+[Unit]
+Description=SI-IA graphe du SI (si-graph construire) et écarts de configuration (si-drift)
+After=local-fs.target
+[Service]
+Type=oneshot
+User=utilisateur
+Group=si-ia
+UMask=0007
+ExecStartPre=-/usr/local/bin/si-graph construire
+ExecStart=/usr/local/bin/si-drift analyser
+Nice=15
+IOSchedulingClass=idle
+CPUWeight=20
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/si-kb/60_INDEX/graphe /srv/si-kb/50_OBSERVABILITE/ecarts /srv/si-kb/99_ADMIN
+ProtectHome=read-only
+PrivateTmp=yes

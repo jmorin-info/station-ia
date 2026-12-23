@@ -1,0 +1,11 @@
+[Unit]
+Description=SI-IA entretien quotidien (rétention, espace, images orphelines, modèles non référencés)
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/si-ia/ops/si-sante.sh entretien
+Slice=si-fond.slice
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=1800

@@ -1,0 +1,12 @@
+# 09/12/2026 (demande de l’administrateur) - genere par installer-observabilite.sh
+[Unit]
+Description=SI-IA tableau de bord d'observabilite (rafraichissement toutes les 5 minutes)
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

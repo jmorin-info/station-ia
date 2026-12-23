@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block titre %}Propositions{% endblock %}
+{% block contenu %}
+<h1>Propositions documentaires</h1>
+<p class="note">Produites par si-doc et la cellule SI dans 30_DOCUMENTATION/_propositions/ (non indexées). Valider ou rejeter les archive dans 99_ADMIN/ui/propositions-traitees/ ; la documentation validée n'est jamais modifiée par l'interface.</p>
+<table>
+  <tr><th>Date</th><th>Proposition</th><th>Diff</th><th>Taille</th></tr>
+  {% for p in props %}
+  <tr><td>{{ p.date }}</td><td><a href="/propositions/voir?f={{ p.rel | urlencode }}">{{ p.rel }}</a></td>
+    <td>{{ 'oui' if p.diff else '—' }}</td><td>{{ p.taille }} o</td></tr>
+  {% else %}<tr><td colspan="4">Aucune proposition en attente.</td></tr>{% endfor %}
+</table>
+{% endblock %}

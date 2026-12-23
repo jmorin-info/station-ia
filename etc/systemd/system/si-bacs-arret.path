@@ -1,0 +1,10 @@
+# Kill switch de si-agent (sudo si-agent arret / bouton de la page Agent → fichier ARRET) : coupure IMMÉDIATE des
+# réseaux internes pour les bacs à sable ; « si-agent reprise » (suppression du fichier) les rétablit.
+[Unit]
+Description=SI-IA kill switch si-agent → pare-feu des bacs à sable
+[Path]
+PathChanged=/etc/si-ia/agent/ARRET
+PathChanged=/var/lib/si-agent/ARRET
+Unit=si-bacs.service
+[Install]
+WantedBy=paths.target

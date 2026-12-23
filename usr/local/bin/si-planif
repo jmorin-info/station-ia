@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# si-planif : lanceur de /usr/local/lib/si-ia/ops/si_planif.py (venv SI-IA, mode isole -I). 09/12/2026 (demande de l’administrateur).
+# Exemples : si-planif liste ; si-planif valider ; si-planif lancer veille-quotidienne --dry-run
+set -euo pipefail
+PY=/opt/si-ia/venv/bin/python
+[[ -x "$PY" ]] || PY=/usr/bin/python3
+exec "$PY" -I /usr/local/lib/si-ia/ops/si_planif.py "$@"

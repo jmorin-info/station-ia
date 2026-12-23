@@ -1,0 +1,2 @@
+# SI-IA (étape 85) : ordonnanceur « none » pour les NVMe (files matérielles multiples, latence minimale).
+ACTION=="add|change", KERNEL=="nvme[0-9]*n[0-9]*", ENV{DEVTYPE}=="disk", ATTR{queue/scheduler}="none"

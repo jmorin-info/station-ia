@@ -1,0 +1,11 @@
+# 09/12/2026 (demande de l’administrateur)  Ingestion RAG incrementale (corpus actifs de /etc/si-ia/rag/corpus.json).
+[Unit]
+Description=SI-IA ingestion RAG (si_rag)
+After=ollama.service
+
+[Service]
+Type=oneshot
+User=utilisateur
+Group=si-ia
+Nice=10
+ExecStart=/usr/local/bin/si-rag-ingest --appliquer

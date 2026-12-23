@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block titre %}Connexion{% endblock %}
+{% block contenu %}
+<section class="carte etroit">
+  <h1>Connexion</h1>
+  {% if erreur %}<p class="ko">{{ erreur }}</p>{% endif %}
+  <form method="post" action="/login">
+    <label>Utilisateur <input name="utilisateur" autocomplete="username" required autofocus></label>
+    <label>Mot de passe <input name="mdp" type="password" autocomplete="current-password" required></label>
+    <button type="submit">Se connecter</button>
+  </form>
+  <p class="note">Comptes gérés sur la station : <code>sudo si-ui-utilisateur ajouter &lt;nom&gt; --role admin|lecteur</code>.
+  Cinq échecs verrouillent le compte 15 minutes.</p>
+</section>
+{% endblock %}

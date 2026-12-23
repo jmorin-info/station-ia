@@ -1,0 +1,12 @@
+[Unit]
+Description=SI-IA rapport thermique dans Open WebUI
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/si-ia/ops/si-thermique.py report
+TimeoutStartSec=90
+Nice=10
+Slice=si-fond.slice
+UMask=0027

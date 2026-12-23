@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# 09/12/2026 (demande de l’administrateur)  Administration : --stats | --lister | --exporter | --purger [--appliquer]
+# Instance locale (voit cloud-ok + local) : commande d'administrateur, jamais un outil du modele.
+export SI_MCP_CLIENT="${SI_MCP_CLIENT:-local}"
+cd /opt/si-ia/kb
+exec "/opt/si-ia/venv/bin/python" "/opt/si-ia/kb/si_memoire.py" "$@"

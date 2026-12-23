@@ -1,0 +1,77 @@
+connecteur: fortigate
+cibles:
+  fortigate-sa:
+    active: true
+    url: https://192.0.2.254
+    secret: ''
+    options:
+      vdom: root
+      journal_source: memory
+  fortigate-sb:
+    active: false
+    url: https://198.19.20.254
+    secret: ''
+    options:
+      vdom: root
+      journal_source: memory
+  fortigate-sc:
+    active: false
+    url: ''
+    secret: ''
+    options:
+      vdom: root
+      journal_source: memory
+points:
+  statut:
+    chemin: /api/v2/monitor/system/status
+    params:
+    - vdom
+  ha:
+    chemin: /api/v2/monitor/system/ha-peer
+    params:
+    - vdom
+  ressources:
+    chemin: /api/v2/monitor/system/resource/usage
+    params:
+    - vdom
+    - scope
+    - interval
+  interfaces:
+    chemin: /api/v2/monitor/system/interface
+    params:
+    - vdom
+    - include_vlan
+    - include_aggregate
+  vpn_ipsec:
+    chemin: /api/v2/monitor/vpn/ipsec
+    params:
+    - vdom
+  vpn_ssl:
+    chemin: /api/v2/monitor/vpn/ssl
+    params:
+    - vdom
+  flux:
+    chemin: /api/v2/monitor/firewall/policy-lookup
+    params:
+    - vdom
+    - srcintf
+    - sourceip
+    - dest
+    - protocol
+    - destport
+  regle:
+    chemin: /api/v2/cmdb/firewall/policy/{id}
+    params:
+    - vdom
+  regles:
+    chemin: /api/v2/cmdb/firewall/policy
+    params:
+    - vdom
+    - filter
+    - format
+  journal:
+    chemin: /api/v2/log/{source}/event/{type}
+    params:
+    - vdom
+    - rows
+    - filter

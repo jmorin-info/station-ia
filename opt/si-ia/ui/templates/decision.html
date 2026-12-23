@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block titre %}{{ fm.titre or nom }}{% endblock %}
+{% block contenu %}
+<h1>{{ fm.titre or nom }}</h1>
+<p>{{ fm.id }} — statut <strong>{{ fm.statut }}</strong> — risque <strong>{{ fm.niveau_risque }}</strong> —
+  double validation <strong>{{ 'OUI' if fm.double_validation else 'non' }}</strong> — alertes bloquantes
+  <strong class="{{ 'ko' if fm.alertes_bloquantes else '' }}">{{ fm.alertes_bloquantes }}</strong> — diffusion {{ fm.diffusion }}</p>
+<p class="note">Empreinte SHA-256 affichée : <code>{{ empreinte }}</code></p>
+<section class="carte">
+  <h2>Décision humaine</h2>
+  {% if humain %}
+    <p>Enregistrée : <strong>{{ humain.decision }}</strong> par {{ humain.dernier_validateur }} le {{ humain.date }}
+    {% if humain.empreinte_dossier_sha256 != empreinte %}<span class="ko"> — ATTENTION : le dossier a changé depuis cette décision, elle ne vaut plus.</span>{% endif %}</p>
+    {% for a in humain.approbations or [] %}<p>Approbation : {{ a.validateur }} ({{ a.date }})</p>{% endfor %}
+  {% else %}<p>Aucune décision enregistrée.</p>{% endif %}
+  {% if s.role == 'admin' %}
+  <form method="post" action="/decisions/valider">
+    <input type="hidden" name="csrf_jeton" value="{{ s.csrf }}">
+    <input type="hidden" name="f" value="{{ nom }}">
+    <input type="hidden" name="empreinte" value="{{ empreinte }}">
+    <label><input type="radio" name="decision" value="approuve" required> Go (approuver)</label>
+    <label><input type="radio" name="decision" value="refuse"> Refuser</label>
+    <label><input type="radio" name="decision" value="complement"> Demander un complément</label>
+    {% if fm.alertes_bloquantes %}<label class="ko"><input type="checkbox" name="alertes_levees" value="oui"> Je lève explicitement les alertes bloquantes (motif en commentaire)</label>{% endif %}
+    <label>Commentaire <textarea name="commentaire" rows="3" maxlength="2000"></textarea></label>
+    <button type="submit">Enregistrer la décision</button>
+  </form>
+  <p class="note">Un go n'exécute rien : il autorise le futur runner (N3) à exécuter ce plan, étape par étape, tant que l'empreinte du dossier est inchangée.{% if fm.double_validation %} Ce dossier exige deux validateurs distincts.{% endif %}</p>
+  {% else %}<p class="note">Décision réservée au rôle admin.</p>{% endif %}
+</section>
+<section class="carte">
+  <h2>Contenu du dossier</h2>
+  <pre class="doc">{{ corps }}</pre>
+</section>
+{% endblock %}

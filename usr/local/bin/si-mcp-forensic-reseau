@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# 09/12/2026 (demande de l’administrateur)  Instance « claude » par defaut : agregats seulement (pas de contenu de capture).
+export SI_MCP_CLIENT="${SI_MCP_CLIENT:-claude}"
+exec "/opt/si-ia/venv/bin/python" "/opt/si-ia/kb/si_mcp_forensic_reseau.py" "$@"

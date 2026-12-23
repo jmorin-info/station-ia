@@ -1,0 +1,7 @@
+{
+  "_commentaire": "Accès en LECTURE pour si-mcp-vmware. Fichier réel : /etc/si-ia/connecteurs/vmware.json, 0600, propriétaire = compte qui lance le serveur MCP, jamais dans un dépôt. ca_file est optionnel.",
+  "url": "",
+  "utilisateur": "",
+  "mot_de_passe": "",
+  "ca_file": ""
+}

@@ -1,0 +1,43 @@
+connecteur: siem
+cibles:
+  siem:
+    active: false
+    produit: graylog
+    url: https://siem01:9000
+    secret: ''
+    options:
+      index_alertes: .alerts-security.alerts-default
+      index_journaux: winlogbeat-*
+points:
+  gl_alertes:
+    methode: POST
+    nature: recherche
+    chemin: /api/events/search
+  gl_definitions:
+    chemin: /api/events/definitions
+    params:
+    - per_page
+    - page
+  gl_extrait:
+    chemin: /api/search/universal/absolute
+    params:
+    - query
+    - from
+    - to
+    - limit
+    - fields
+    - sort
+  es_alertes:
+    methode: POST
+    nature: recherche
+    chemin: /{index}/_search
+  es_extrait:
+    methode: POST
+    nature: recherche
+    chemin: /{index}/_search
+  kb_regles:
+    chemin: /api/detection_engine/rules/_find
+    base: kibana
+    params:
+    - per_page
+    - page

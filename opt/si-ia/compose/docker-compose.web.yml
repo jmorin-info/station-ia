@@ -1,0 +1,31 @@
+# Recherche web de la station IA (étape 63), projet Compose séparé « si-ia-web ».
+# Variables : /etc/si-ia/si-ia.env (lien .env du dossier compose). Configuration : /etc/si-ia/searxng/settings.yml
+# (issu de web/searxng/settings.yml) ; clé de session SEARXNG_SECRET : /etc/si-ia/searxng.env (root 600, générée).
+# Lancement manuel : cd /opt/si-ia/compose && sudo docker compose -f docker-compose.web.yml up -d
+# Le lecteur de pages n'est PAS un conteneur : bibliothèque trafilatura (+ pypdf) dans le venv (kb/si_web.py).
+name: si-ia-web
+services:
+  searxng:
+    image: ${SEARXNG_IMAGE:-docker.io/searxng/searxng:latest}    # à figer (version relevée dans 99_ADMIN/images.txt)
+    restart: unless-stopped
+    ports: ["127.0.0.1:${SEARXNG_PORT:-8095}:8080"]               # local uniquement : jamais exposé au réseau
+    env_file: [/etc/si-ia/searxng.env]                             # SEARXNG_SECRET (aucun secret dans ce fichier)
+    environment:
+      SEARXNG_BASE_URL: http://127.0.0.1:${SEARXNG_PORT:-8095}/
+      SEARXNG_LIMITER: "false"
+      SEARXNG_PUBLIC_INSTANCE: "false"
+    volumes:
+      - /etc/si-ia/searxng:/etc/searxng
+      - searxng-cache:/var/cache/searxng
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETGID, SETUID]                               # changement d'utilisateur au démarrage de l'image
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: "none"            # aucune journalisation des requêtes par le conteneur ; le journal ASSAINI est tenu par
+                                # si-web (99_ADMIN/web/journal-web.jsonl). Diagnostic ponctuel : passer à json-file.
+    deploy:
+      resources:
+        limits: { memory: 1g }
+
+volumes:
+  searxng-cache:

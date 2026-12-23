@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# 09/12/2026 (demande de l’administrateur)  Instance « claude » par defaut : fragments cloud-ok seulement.
+export SI_MCP_CLIENT="${SI_MCP_CLIENT:-claude}"
+exec "/opt/si-ia/venv/bin/python" "/opt/si-ia/kb/si_mcp_rag.py" "$@"

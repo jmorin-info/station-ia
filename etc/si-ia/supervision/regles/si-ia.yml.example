@@ -1,0 +1,381 @@
+groups:
+- name: si-gpu
+  interval: 30s
+  rules:
+  - alert: GPUAbsent
+    expr: si_gpu_present == 0
+    for: 1m
+    labels:
+      severite: critique
+    annotations:
+      resume: Carte RX 7900 GRE absente ou illisible
+      description: 'La carte dédiée ne répond plus dans sysfs (mem_info_vram_total
+        illisible ou < 4 Go) : Ollama ne peut plus utiliser le GPU.'
+      action: 'journalctl -k -b | grep -i amdgpu ; lspci -s 03:00.0 ; si « device
+        lost from bus » : sauvegarder le travail en cours puis redémarrer la station
+        (aucune récupération à chaud fiable).'
+  - alert: GPUPerteBusPCIe
+    expr: si_noyau_amdgpu_erreurs_total{type="perte_bus"} > 0
+    labels:
+      severite: critique
+    annotations:
+      resume: 'amdgpu {{ $labels.pci }} : carte tombée du bus PCIe'
+      description: Le noyau a journalisé « device lost from bus » ({{ $value }} message(s)
+        depuis le démarrage). Ollama et le bureau risquent de se figer.
+      action: Redémarrer la station. Vérifier ensuite /proc/cmdline (pcie_aspm=off
+        amdgpu.runpm=0 amdgpu.ppfeaturemask=0xfff73fff), l'alimentation PCIe (câbles
+        8 broches), le BIOS (PCIe Gen4 forcé), puis noter l'incident.
+  - alert: GPUErreursNoyau
+    expr: increase(si_noyau_amdgpu_erreurs_total{type=~"reinitialisation|delai|faute_memoire"}[30m])
+      > 0
+    labels:
+      severite: critique
+    annotations:
+      resume: 'amdgpu {{ $labels.pci }} : {{ $labels.type }} dans le journal noyau'
+      description: 'Nouvelles erreurs amdgpu de type {{ $labels.type }} sur 30 min
+        (réinitialisation du GPU, délai d''anneau ou faute mémoire) : souvent le prélude
+        d''une perte de la carte.'
+      action: 'journalctl -k -b | grep -iE ''amdgpu.*(reset|timeout|fault)'' ; ollama
+        ps ; si répétitif : décharger les modèles et prévoir un redémarrage.'
+  - alert: GPUErreursNoyauDiverses
+    expr: increase(si_noyau_amdgpu_erreurs_total{type="erreur"}[1h]) > 5
+    labels:
+      severite: avertissement
+    annotations:
+      resume: 'amdgpu {{ $labels.pci }} : erreurs noyau répétées'
+      description: Plus de 5 messages d'erreur amdgpu en 1 h (hors LTTPR de l'affichage).
+      action: journalctl -k -b | grep -i amdgpu | tail -50
+  - alert: GPUPerteBusAvantRedemarrage
+    expr: si_noyau_amdgpu_perte_bus_boot_precedent > 0 and on() (time() - node_boot_time_seconds)
+      < 86400
+    labels:
+      severite: avertissement
+    annotations:
+      resume: La carte GPU était tombée du bus avant le dernier redémarrage
+      description: Le journal du démarrage précédent contient « device lost from bus
+        » ({{ $value }} messages). Le redémarrage a rétabli la carte ; surveiller
+        la récidive (s'éteint 24 h après le démarrage).
+      action: journalctl -k -b -1 | grep -i amdgpu | head ; consigner la date dans
+        99_ADMIN/journal-installation.md
+  - alert: CollecteurMetriquesFige
+    expr: time() - si_metriques_horodatage_secondes > 300
+    for: 1m
+    labels:
+      severite: critique
+    annotations:
+      resume: si-metriques ne met plus à jour les métriques
+      description: 'Dernière collecte il y a {{ $value | humanizeDuration }}. Cause
+        fréquente : lecture sysfs du GPU bloquée après une perte de la carte ; toutes
+        les autres valeurs si_* sont figées.'
+      action: systemctl status si-metriques.service ; journalctl -k -b | grep -i amdgpu
+  - alert: OllamaInjoignable
+    expr: si_ollama_disponible == 0 or si_point_acces_ok{nom="ollama"} == 0
+    for: 2m
+    labels:
+      severite: critique
+    annotations:
+      resume: Ollama ne répond plus
+      description: L'API Ollama 127.0.0.1:11434 ne répond pas depuis 2 min (service
+        arrêté, bloqué ou GPU perdu).
+      action: systemctl status ollama ; journalctl -u ollama -n 50 ; vérifier l'alerte
+        GPUAbsent
+  - alert: VRAMSaturee
+    expr: si_gpu_vram_utilisee_octets / si_gpu_vram_totale_octets > 0.97
+    for: 15m
+    labels:
+      severite: avertissement
+    annotations:
+      resume: VRAM saturée ({{ $value | humanizePercentage }}) depuis 15 min
+      description: 'La VRAM est quasi pleine : le prochain modèle chargé débordera
+        sur le CPU (5 à 10× plus lent).'
+      action: ollama ps ; réduire LLM_CTX / OLLAMA_NUM_PARALLEL ou décharger un modèle
+        (docs/performance.md §2)
+  - alert: ModeleSurCPU
+    expr: si_ollama_modele_vram_ratio < 0.98 unless on(modele) si_ollama_modele_cpu_tolere
+    for: 5m
+    labels:
+      severite: avertissement
+    annotations:
+      resume: '{{ $labels.modele }} tourne partiellement sur CPU ({{ $value | humanizePercentage
+        }} en VRAM)'
+      description: 'Débordement CPU : génération 5 à 10× plus lente. Modèles tolérés
+        : SANTE_CPU_TOLERE (défaut : LLM_MODEL_ALT).'
+      action: ollama ps ; réduire LLM_CTX ou OLLAMA_NUM_PARALLEL ; libérer la VRAM
+  - alert: TemperatureGPU
+    expr: si_gpu_temperature_celsius{capteur=~"junction|mem"} >= 100
+    for: 5m
+    labels:
+      severite: avertissement
+    annotations:
+      resume: GPU {{ $labels.capteur }} à {{ $value }} °C
+      description: Température GPU ≥ 100 °C depuis 5 min (bridage RDNA3 vers 110 °C).
+      action: si-perf (mode, profil) ; ventilation, poussière, courbe des ventilateurs
+  - alert: TemperatureGPUCritique
+    expr: si_gpu_temperature_celsius{capteur=~"junction|mem"} >= 105
+    for: 2m
+    labels:
+      severite: critique
+    annotations:
+      resume: GPU {{ $labels.capteur }} à {{ $value }} °C (critique)
+      description: 'Température GPU ≥ 105 °C : si-perf-auto doit passer en mode protection
+        ; risque d''instabilité.'
+      action: décharger les modèles (ollama stop <modèle>) ; vérifier la ventilation
+  - alert: TemperatureCPU
+    expr: si_cpu_temperature_celsius{capteur="tctl"} >= 95
+    for: 10m
+    labels:
+      severite: avertissement
+    annotations:
+      resume: CPU (Tctl) à {{ $value }} °C depuis 10 min
+      description: Le 7950X vise 95 °C en charge brève ; une durée de 10 min signale
+        un refroidissement insuffisant.
+      action: si-perf ; vérifier le ventirad / la pâte thermique
+- name: si-performance
+  rules:
+  - alert: DebitGenerationEnBaisse
+    expr: si_bench{mesure="generation_tps"} < 0.8 * max_over_time(si_bench{mesure="generation_tps"}[30d])
+    for: 10m
+    labels:
+      severite: avertissement
+    annotations:
+      resume: '{{ $labels.objet }} : génération à {{ $value | printf "%.1f" }} tok/s
+        (−20 % ou plus sur 30 j)'
+      description: Le dernier si-bench mesure un débit inférieur de plus de 20 % au
+        meilleur des 30 derniers jours.
+      action: si-bench --rapide ; si-perf (profil GPU COMPUTE, températures) ; ollama
+        ps (part en VRAM)
+  - alert: BenchPartVRAMIncomplete
+    expr: si_bench{mesure="part_vram"} < 100
+    for: 10m
+    labels:
+      severite: avertissement
+    annotations:
+      resume: '{{ $labels.objet }} : seulement {{ $value }} % en VRAM au dernier si-bench'
+      description: Le modèle principal ne tient plus entièrement en VRAM au banc d'essai.
+      action: réduire LLM_CTX ou OLLAMA_NUM_PARALLEL (docs/performance.md §2 point
+        1)
+- name: si-stockage
+  rules:
+  - alert: DisquePlein
+    expr: (1 - node_filesystem_avail_bytes{fstype=~"ext4|xfs|btrfs",mountpoint!~"/boot.*"}
+      / node_filesystem_size_bytes{fstype=~"ext4|xfs|btrfs",mountpoint!~"/boot.*"})
+      > 0.85
+    for: 15m
+    labels:
+      severite: avertissement
+    annotations:
+      resume: '{{ $labels.mountpoint }} rempli à {{ $value | humanizePercentage }}'
+      description: Système de fichiers {{ $labels.mountpoint }} ({{ $labels.device
+        }}) au-delà de 85 % (/, /srv/si-kb, modèles, Docker).
+      action: sudo si-sante entretien ; du -xsh /srv/si-kb/* ; docker system df ;
+        sudo si-sante purger-modeles
+  - alert: DisquePresquePlein
+    expr: (1 - node_filesystem_avail_bytes{fstype=~"ext4|xfs|btrfs",mountpoint!~"/boot.*"}
+      / node_filesystem_size_bytes{fstype=~"ext4|xfs|btrfs",mountpoint!~"/boot.*"})
+      > 0.95
+    for: 5m
+    labels:
+      severite: critique
+    annotations:
+      resume: '{{ $labels.mountpoint }} rempli à {{ $value | humanizePercentage }}
+        (critique)'
+      description: 'Moins de 5 % libres : indexation, Qdrant et Prometheus vont échouer.'
+      action: libérer de l'espace immédiatement (sudo si-sante entretien, purge des
+        modèles)
+  - alert: SMARTDefaillant
+    expr: si_smart_ok == 0 or si_smart_avertissement_critique > 0
+    labels:
+      severite: critique
+    annotations:
+      resume: 'SMART : {{ $labels.disque }} ({{ $labels.modele }}) défaillant'
+      description: Santé SMART en échec ou avertissement critique NVMe ({{ $value
+        }}).
+      action: sudo smartctl -a /dev/{{ $labels.disque }} ; vérifier la dernière sauvegarde
+        restic ; prévoir le remplacement
+  - alert: SMARTReserveFaible
+    expr: si_smart_reserve_pourcent < 10
+    labels:
+      severite: critique
+    annotations:
+      resume: 'SMART : réserve NVMe de {{ $labels.disque }} à {{ $value }} %'
+      description: Bloc de réserve presque épuisé.
+      action: sudo smartctl -a /dev/{{ $labels.disque }} ; remplacer le disque
+  - alert: SMARTDegradation
+    expr: si_smart_erreurs_media > 0 or si_smart_usure_pourcent >= 90 or increase(si_smart_secteurs_realloues[1d])
+      > 0
+    labels:
+      severite: avertissement
+    annotations:
+      resume: 'SMART : {{ $labels.disque }} se dégrade ({{ $value }})'
+      description: Erreurs média, usure ≥ 90 % ou nouveaux secteurs réalloués sur
+        24 h.
+      action: sudo smartctl -a /dev/{{ $labels.disque }}
+  - alert: TemperatureDisque
+    expr: si_smart_temperature_celsius >= 75
+    for: 15m
+    labels:
+      severite: avertissement
+    annotations:
+      resume: '{{ $labels.disque }} à {{ $value }} °C'
+      description: Disque ≥ 75 °C depuis 15 min (le NVMe Gen5 bride vers 80 °C).
+      action: dissipateur NVMe, flux d'air du boîtier
+- name: si-services
+  rules:
+  - alert: ServiceSIEnEchec
+    expr: node_systemd_unit_state{name=~"(si-.+|ollama|docker|litellm|searxng)\\.service",type!="oneshot",state="failed"}
+      == 1
+    for: 2m
+    labels:
+      severite: critique
+    annotations:
+      resume: '{{ $labels.name }} en échec'
+      description: Le service {{ $labels.name }} est à l'état failed (si-sante tente
+        au plus 3 redémarrages / 24 h).
+      action: systemctl status {{ $labels.name }} ; journalctl -u {{ $labels.name
+        }} -n 50 ; sudo si-sante etat
+  - alert: ServiceSIArrete
+    expr: si_service_actif == 0 and on(unite) si_service_attendu == 1
+    for: 10m
+    labels:
+      severite: avertissement
+    annotations:
+      resume: '{{ $labels.unite }} activé mais arrêté depuis 10 min'
+      description: 'Service activé au démarrage mais inactif (si-sante n''a pas réussi
+        à le relancer, ou unité hors de sa liste : tailscaled, si-mcpo…).'
+      action: systemctl status {{ $labels.unite }} ; journalctl -u {{ $labels.unite
+        }} -n 50
+  - alert: TacheSIEnEchec
+    expr: si_timer_resultat_ok == 0
+    for: 5m
+    labels:
+      severite: avertissement
+    annotations:
+      resume: '{{ $labels.unite }} : dernière exécution en échec'
+      description: Le service lancé par {{ $labels.unite }} n'a pas abouti (pas de
+        relance automatique d'une tâche de fond).
+      action: systemctl list-timers {{ $labels.unite }} ; journalctl -u {{ reReplaceAll
+        "[.]timer$" ".service" $labels.unite }} -n 50
+  - alert: TimerQuotidienEnRetard
+    expr: time() - si_timer_dernier_lancement_secondes{unite=~"si-(ingest|veille|collecte-import|drift|doc-etat|entretien)\\.timer"}
+      > 27 * 3600
+    for: 30m
+    labels:
+      severite: avertissement
+    annotations:
+      resume: '{{ $labels.unite }} n''a pas tourné depuis {{ $value | humanizeDuration
+        }}'
+      description: 'Tâche quotidienne en retard (indexation 02:30, veille, collecte,
+        si-drift, état documentaire, entretien) : timer arrêté, station éteinte la
+        nuit ou exécution bloquée.'
+      action: systemctl list-timers 'si-*' ; systemctl status {{ $labels.unite }}
+  - alert: BenchHebdomadaireEnRetard
+    expr: time() - si_timer_dernier_lancement_secondes{unite="si-bench.timer"} > 8
+      * 86400
+    for: 1h
+    labels:
+      severite: avertissement
+    annotations:
+      resume: si-bench n'a pas tourné depuis {{ $value | humanizeDuration }}
+      description: 'Mesure hebdomadaire des tokens/s absente : la détection de baisse
+        de débit est aveugle.'
+      action: systemctl status si-bench.timer
+  - alert: SanteNeTournePlus
+    expr: time() - si_sante_dernier_controle_secondes > 900
+    for: 5m
+    labels:
+      severite: avertissement
+    annotations:
+      resume: si-sante n'a pas tourné depuis {{ $value | humanizeDuration }}
+      description: Plus de redémarrages bornés ni d'alertes locales si-sante.
+      action: systemctl status si-sante.timer si-sante.service
+  - alert: PointAccesInjoignable
+    expr: si_point_acces_ok{nom!="ollama"} == 0 and on(nom) max_over_time(si_point_acces_ok[7d])
+      == 1
+    for: 3m
+    labels:
+      severite: critique
+    annotations:
+      resume: '{{ $labels.nom }} injoignable'
+      description: '{{ $labels.nom }} ne répond plus en HTTP sur 127.0.0.1 depuis
+        3 min (il répondait dans les 7 derniers jours).'
+      action: 'Qdrant / Open WebUI : docker ps -a ; mcpo / si-router : systemctl status
+        si-mcpo si-router ; sudo si-sante etat'
+  - alert: QdrantNonCollecte
+    expr: up{job="qdrant"} == 0
+    for: 5m
+    labels:
+      severite: avertissement
+    annotations:
+      resume: Prometheus ne collecte plus Qdrant
+      description: Le point /metrics de Qdrant (127.0.0.1:6333) ne répond plus.
+      action: docker ps -a --filter name=qdrant ; docker logs --tail 50 si-ia-qdrant-1
+  - alert: NodeExporterInjoignable
+    expr: up{job="station"} == 0
+    for: 2m
+    labels:
+      severite: critique
+    annotations:
+      resume: 'node_exporter injoignable : supervision aveugle'
+      description: '127.0.0.1:9100 ne répond plus : plus aucune métrique de la station.'
+      action: systemctl status prometheus-node-exporter
+  - alert: ConteneurArrete
+    expr: si_conteneur_actif{projet=~"si-ia.*"} == 0
+    for: 10m
+    labels:
+      severite: avertissement
+    annotations:
+      resume: Conteneur {{ $labels.nom }} arrêté
+      description: Conteneur du projet {{ $labels.projet }} arrêté depuis 10 min (un
+        arrêt volontaire n'est pas relancé par si-sante).
+      action: docker ps -a --filter name={{ $labels.nom }} ; docker logs --tail 50
+        {{ $labels.nom }}
+  - alert: ConteneurMalade
+    expr: si_conteneur_sain == 0
+    for: 10m
+    labels:
+      severite: avertissement
+    annotations:
+      resume: Conteneur {{ $labels.nom }} « unhealthy »
+      description: Le contrôle de santé du conteneur échoue depuis 10 min.
+      action: docker inspect {{ $labels.nom }} | jq '.[0].State.Health.Log[-1]'
+- name: si-memoire
+  rules:
+  - alert: MemoireFaible
+    expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
+    for: 10m
+    labels:
+      severite: avertissement
+    annotations:
+      resume: 'RAM disponible : {{ $value | humanizePercentage }}'
+      description: Moins de 10 % de RAM disponible depuis 10 min (modèle débordant
+        sur CPU, conteneur gourmand ?).
+      action: ollama ps ; docker stats --no-stream ; systemd-cgtop
+  - alert: MemoireCritique
+    expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.05
+    for: 5m
+    labels:
+      severite: critique
+    annotations:
+      resume: 'RAM disponible : {{ $value | humanizePercentage }} (critique)'
+      description: 'Moins de 5 % de RAM : risque d''OOM killer sur Ollama ou Qdrant.'
+      action: décharger un modèle (ollama stop <modèle>) ; arrêter une tâche de fond
+  - alert: SwapZramSature
+    expr: (1 - node_memory_SwapFree_bytes / node_memory_SwapTotal_bytes) > 0.80 and
+      node_memory_SwapTotal_bytes > 0
+    for: 15m
+    labels:
+      severite: avertissement
+    annotations:
+      resume: swap / zram utilisé à {{ $value | humanizePercentage }}
+      description: Le swap compressé (zram) est presque plein depuis 15 min.
+      action: zramctl ; free -h ; ollama ps
+  - alert: PressionMemoire
+    expr: si_tranche_pression_pourcent{ressource="memory"} > 20
+    for: 10m
+    labels:
+      severite: avertissement
+    annotations:
+      resume: Pression mémoire {{ $value }} % sur la tranche {{ $labels.tranche }}
+      description: Les processus de la tranche attendent la mémoire plus de 20 % du
+        temps (PSI, moyenne 10 s) depuis 10 min.
+      action: systemd-cgtop ; si-perf

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# 09/12/2026 (demande de l’administrateur)  Serveur MCP si-image (generation d'images locale via ComfyUI). Instance « claude » par defaut :
+# AUCUN outil publie (diffusion locale seulement). Option --demo : aucune requete reseau, aucun fichier ecrit.
+export SI_MCP_CLIENT="${SI_MCP_CLIENT:-claude}"
+exec "/opt/si-ia/venv/bin/python" "/opt/si-ia/kb/si_mcp_image.py" "$@"

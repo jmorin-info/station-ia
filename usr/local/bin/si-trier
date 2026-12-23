@@ -1,0 +1,2 @@
+#!/usr/bin/env bash
+exec "/opt/si-ia/venv/bin/python" "/opt/si-ia/kb/si_trier.py" "$@"
